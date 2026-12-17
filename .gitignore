@@ -1,0 +1,12 @@
+/target/
+/archive/target/
+/kernels/*/target/
+/.tmp/
+/dist/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Converter is built in the private TOLA repository.
+/converter/*
+!/converter/README.md

@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: tola
+Description: TOLA audio codec
+Version: @VERSION@
+Libs: -L"${libdir}" -ltola
+Cflags: -I"${includedir}"

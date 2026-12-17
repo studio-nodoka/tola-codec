@@ -1,0 +1,5 @@
+module CTola [system] {
+    header "shim.h"
+    link "tola"
+    export *
+}

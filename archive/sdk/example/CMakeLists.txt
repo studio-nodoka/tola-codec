@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+project(tola_examples LANGUAGES C)
+find_package(TOLA CONFIG REQUIRED)
+add_executable(tola_example tola_example.c)
+target_compile_features(tola_example PRIVATE c_std_11)
+target_link_libraries(tola_example PRIVATE TOLA::tola)
+if(WIN32)
+  add_custom_command(TARGET tola_example POST_BUILD COMMAND ${CMAKE_COMMAND} -E
+    copy_if_different "$<TARGET_FILE:TOLA::tola>" "$<TARGET_FILE_DIR:tola_example>" VERBATIM)
+endif()

@@ -1,0 +1,7 @@
+# Limit the Windows runtime setting to the standalone converter CLI.
+# SDK consumers and the desktop app retain their own runtime choices.
+[alias]
+tola-release = [
+    "build", "--locked", "--release", "--bin", "tola",
+    "--config", "target.x86_64-pc-windows-msvc.rustflags=['-Ctarget-feature=+crt-static']",
+]
