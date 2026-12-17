@@ -6,10 +6,10 @@
 
 **Download TOLA Converter** for Windows x64 ([installer][windows-installer] · [portable app][windows-portable]) or macOS (Apple Silicon) ([installer][macos-installer] · [portable app][macos-portable]).
 
-[windows-installer]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.3/TOLA-Converter-0.9.3-windows-x64-setup.exe
-[windows-portable]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.3/TOLA-Converter-0.9.3-windows-x64-portable.exe
-[macos-installer]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.3/TOLA-Converter-0.9.3-macos-arm64-setup.app.zip
-[macos-portable]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.3/TOLA-Converter-0.9.3-macos-arm64-portable.zip
+[windows-installer]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.4/TOLA-Converter-0.9.4-windows-x64-setup.exe
+[windows-portable]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.4/TOLA-Converter-0.9.4-windows-x64-portable.exe
+[macos-installer]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.4/TOLA-Converter-0.9.4-macos-arm64-setup.app.zip
+[macos-portable]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.4/TOLA-Converter-0.9.4-macos-arm64-portable.zip
 
 <!-- /converter-downloads -->
 
