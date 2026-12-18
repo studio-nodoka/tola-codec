@@ -66,6 +66,8 @@ If you need the **entire original file**, including its header and metadata, [us
 
 ## Performance
 
+**[Open the interactive performance report](https://studio-nodoka.github.io/tola-codec/)**
+
 Size is the total compressed size in decimal MB. Speed shows how many MiB of uncompressed audio the tool processes per second.
 Peak is the most memory the process used during one conversion. Smaller sizes and peaks are better. Higher speeds are better.
 
