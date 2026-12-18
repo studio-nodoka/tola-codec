@@ -13,7 +13,7 @@
 
 <!-- /converter-downloads -->
 
-[Converter guide](converter/README.md) · [TOLA container format](docs/TOLA-v1.md) · [Command line](docs/commands.md) · [Rust](docs/integration.md) · [C](archive/sdk/README.md) · [C++, Python, Swift and Kotlin](archive/sdk/BINDINGS.md)
+[Converter guide](converter/README.md) · [Performance report](https://studio-nodoka.github.io/tola-codec/) · [TOLA container format](docs/TOLA-v1.md) · [Command line](docs/commands.md) · [Rust](docs/integration.md) · [C](archive/sdk/README.md) · [C++, Python, Swift and Kotlin](archive/sdk/BINDINGS.md)
 
 ## Features
 
