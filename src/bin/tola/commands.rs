@@ -33,17 +33,28 @@ const DIGEST: &[Opt] = &[Opt(
 
 pub const COMMANDS: &[Command] = &[
     Command(
-        "encode INPUT.wav OUTPUT.tola",
+        "encode INPUT OUTPUT.tola",
         "Compress a WAV using Standard (default), Fast or Archive. Adaptive Multichannel is automatic for packed 24-bit integer PCM with 3-16 channels.",
         &[
             WORKERS, BATCH, FILE_OPTIONS, DIGEST, METADATA,
-            &[Opt("--verify", "Decode and compare every PCM byte before keeping the output.")],
+            &[Opt("--adaptive-dsd", "Encode stereo LSB-first DSF at DSD64, DSD128 or DSD256. Use without --fast or --archive."),
+              Opt("--verify", "Check the decoded PCM or the complete Adaptive DSD source file.")],
         ],
     ),
     Command(
-        "decode INPUT.tola OUTPUT.wav",
-        "Restore a recording to WAV and verify its PCM.",
+        "decode INPUT.tola OUTPUT",
+        "Decode to WAV or restore the original DSF for Adaptive DSD.",
         &[WORKERS, BATCH],
+    ),
+    Command(
+        "read-dsd INPUT.tola FIRST_OCTET OCTETS",
+        "Write a range of packed, MSB-first DSD to stdout. Units are bytes per channel.",
+        &[],
+    ),
+    Command(
+        "verify-dsd INPUT.tola",
+        "Check all Adaptive DSD packets, seek offsets and the recording digest.",
+        &[],
     ),
     Command(
         "encode-live RATE CHANNELS BITS",

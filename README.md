@@ -62,6 +62,7 @@ If you need the **entire original file**, including its header and metadata, [us
 - **Adaptive Stereo** uses earlier samples from one channel to predict the other when the space savings justify the extra work. Fast requires greater savings than Standard.
 - **Extended Stereo** lets Archive look further back for patterns while reusing calculations across consecutive predictions.
 - **Adaptive Multichannel** can predict a surround channel from a mix of several others, even across speaker pairs.
+- **Adaptive DSD** chooses a built-in predictor or fits one to a stereo DSF recording. Enable it with [`--adaptive-dsd`](docs/commands.md#adaptive-dsd).
 - **Progressive decoding** lets stereo playback begin before the first block is fully decoded. An index lets players skip straight to the right block when seeking.
 
 ## Performance
@@ -112,7 +113,7 @@ Results vary with the recording, CPU and storage. See [how we measured and the L
 
 ## Add TOLA to an application
 
-The TOLA 1.1.0 command-line tool, SDK 0.7.2 and Converter 0.9.3 use the same codec.
+TOLA 1.2.0 and SDK 0.8.0 include Adaptive DSD.
 The library chooses optimized routines automatically on supported processors.
 
 - Read the [.tola container specification](docs/TOLA-v1.md) for the file layout, metadata, seeking and a complete sample file.

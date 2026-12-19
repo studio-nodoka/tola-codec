@@ -1,6 +1,6 @@
 [package]
 name = "tola-archive"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -9,6 +9,9 @@ publish = false
 crate-type = ["rlib", "cdylib"]
 name = "tola"
 path = "src/lib.rs"
+
+[features]
+portable-dsd = []
 
 [dependencies]
 blake3 = "1"

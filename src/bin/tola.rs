@@ -255,6 +255,10 @@ fn decode_file(src: &OsStr, dst: &OsStr, threads: Option<usize>) -> AnyResult<()
     let mut file = paths::open_input(src)?;
     let workers = available(threads);
     let h = Header::read(&mut file)?;
+    if h.adaptive_dsd() {
+        drop(file);
+        return tola_sdk::adaptive_dsd::decode_dsf(src.as_ref(), Some(dst.as_ref()), workers);
+    }
     let f = h.audio;
     let offset = file.stream_position()?;
     exclusive(dst, |out| {
@@ -436,8 +440,35 @@ fn encode_live_command(call: &Invocation) -> AnyResult<()> {
     )
 }
 
+fn encode_dsd(src: &OsStr, dst: &OsStr, call: &Invocation) -> AnyResult<()> {
+    for (flag, _) in &call.flags {
+        if !matches!(*flag, "--adaptive-dsd" | "--verify" | "--batch") {
+            return Err(format!("{flag} cannot be used with --adaptive-dsd").into());
+        }
+    }
+    let options = tola_sdk::ArchiveOptions {
+        verify: call.has("--verify"),
+        threads: call.threads,
+        ..Default::default()
+    };
+    tola_sdk::adaptive_dsd::archive(src, dst, &options)
+}
+
 fn execute(call: &Invocation) -> AnyResult<()> {
     match (call.command.name(), call.operands.as_slice()) {
+        ("verify-dsd", [src]) => {
+            tola_sdk::Recording::open(src)?.verify_adaptive_dsd()?;
+            println!("Adaptive DSD audio and seek index verified.");
+        }
+        ("read-dsd", [src, first, count]) => {
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            tola_sdk::Recording::open(src)?.read_dsd(
+                cli::number(first, "FIRST_OCTET")?,
+                cli::number(count, "OCTETS")?,
+                &mut out,
+            )?;
+            out.flush()?;
+        }
         (action @ ("encode" | "decode"), paths) => {
             let batch = call.has("--batch");
             if paths.len() != 2 && !batch {
@@ -454,7 +485,9 @@ fn execute(call: &Invocation) -> AnyResult<()> {
             // Finish each file (including verification) before opening the next.
             // The same worker budget and exclusive output rules apply to every pair.
             for [src, dst] in paths.as_chunks::<2>().0 {
-                let result = if action == "encode" {
+                let result = if call.has("--adaptive-dsd") {
+                    encode_dsd(src, dst, call)
+                } else if action == "encode" {
                     fixed_encode(profile, src, dst, call, available(call.threads))
                 } else {
                     decode_file(src, dst, call.threads)

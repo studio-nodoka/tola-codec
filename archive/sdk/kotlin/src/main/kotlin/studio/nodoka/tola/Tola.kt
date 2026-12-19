@@ -34,13 +34,16 @@ internal interface NativeCodec : Library {
     fun tola_open_utf8(path: String): Pointer?
     fun tola_close(handle: Pointer)
     fun tola_get_info(handle: Pointer, info: RawInfo): Int
+    fun tola_get_dsd_samples(handle: Pointer, samples: com.sun.jna.ptr.LongByReference): Int
+    fun tola_verify_adaptive_dsd(handle: Pointer): Int
+    fun tola_read_dsd(handle: Pointer, first: Long, count: Long, callback: Pcm, context: Pointer?): Int
     fun tola_read_range(handle: Pointer, first: Long, count: Long, callback: Pcm, context: Pointer?): Int
     fun tola_encode_file(source: String, output: String, flags: Int, workers: Int): Int
     fun tola_restore_file(source: String, output: String, workers: Int): Int
 }
 
 enum class Compression(internal val id: Int) {
-    OTHER(0), ADAPTIVE_STEREO(1), EXTENDED_STEREO(2), ADAPTIVE_MULTICHANNEL(3)
+    OTHER(0), ADAPTIVE_STEREO(1), EXTENDED_STEREO(2), ADAPTIVE_MULTICHANNEL(3), ADAPTIVE_DSD(4)
 }
 
 data class RecordingInfo(val frames: Long, val rate: Long, val channels: Int, val width: Int,
@@ -99,12 +102,33 @@ class Tola(library: String = System.getenv("TOLA_LIBRARY") ?: "tola") {
             Compression.entries.firstOrNull { it.id == raw.compression.toInt() } ?: Compression.OTHER)
     }
 
-    fun readFrames(file: String, first: Long, count: Long): ByteArray {
+    @JvmOverloads
+    fun encodeAdaptiveDsd(source: String, output: String, workers: Int = 0, verify: Boolean = false) {
+        require(workers >= 0) { "workers must be nonnegative" }
+        val flags = 16 or (if (verify) 4 else 0)
+        checkStatus(api.tola_encode_file(path(source), path(output), flags, workers))
+    }
+
+    fun dsdSamples(file: String): Long = withRecording(file) { handle ->
+        val samples = com.sun.jna.ptr.LongByReference()
+        checkStatus(api.tola_get_dsd_samples(handle, samples))
+        samples.value
+    }
+
+    fun verifyAdaptiveDsd(file: String) = withRecording(file) { handle ->
+        checkStatus(api.tola_verify_adaptive_dsd(handle))
+    }
+
+    /** MSB-first interleaved DSD. Offsets and counts are bytes per channel. */
+    fun readDsd(file: String, first: Long, count: Long) = read(file, first, count, true)
+    fun readFrames(file: String, first: Long, count: Long) = read(file, first, count, false)
+
+    private fun read(file: String, first: Long, count: Long, dsd: Boolean): ByteArray {
         require(first >= 0 && count >= 0) { "Negative frame offset or count" }
         return withRecording(file) { handle ->
             val result = ByteArrayOutputStream()
             var failure: Throwable? = null
-            val status = api.tola_read_range(handle, first, count, Pcm { _, data, size ->
+            val append = Pcm { _, data, size ->
                 try {
                     result.write(data.getByteArray(0, Math.toIntExact(size)))
                     0
@@ -112,7 +136,9 @@ class Tola(library: String = System.getenv("TOLA_LIBRARY") ?: "tola") {
                     failure = e
                     -1
                 }
-            }, null)
+            }
+            val status = if (dsd) api.tola_read_dsd(handle, first, count, append, null)
+                         else api.tola_read_range(handle, first, count, append, null)
             failure?.let { throw it }
             checkStatus(status)
             result.toByteArray()

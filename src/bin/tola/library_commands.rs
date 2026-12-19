@@ -205,7 +205,11 @@ pub fn run(call: &Invocation) -> AnyResult<()> {
             let mut file = super::paths::open_input(src)?;
             let h = Header::read(&mut file)?;
             let offset = file.stream_position()?;
-            let digest = if h.native {
+            let digest = if h.adaptive_dsd() {
+                let footer = index::Footer::read(&h, &mut file, offset)?;
+                tola_sdk::adaptive_dsd::decode_dsf(src.as_ref(), None, super::available(call.threads))?;
+                footer.pcm
+            } else if h.native {
                 native::decode(&h, BufReader::new(file), io::sink(), call.threads, true)?.1
             } else {
                 let footer = index::Footer::read(&h, &mut file, offset)?;

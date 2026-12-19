@@ -22,6 +22,9 @@ impl<R: Read + Seek> PcmReader<R> {
     pub fn from_reader(mut reader: R) -> AnyResult<Self> {
         reader.seek(SeekFrom::Start(0))?;
         let (header, start, frames, footer, playback) = native::Playback::open(&mut reader)?;
+        if header.adaptive_dsd() {
+            super::adaptive_dsd::validate(&header)?;
+        }
         Ok(Self { reader, header, start, frames, footer, playback })
     }
 
@@ -66,6 +69,12 @@ impl<R: Read + Seek> PcmReader<R> {
     pub fn read_dsd(&mut self, first: u64, count: u64, out: impl Write) -> AnyResult<()> {
         if self.sample() != Sample::Dsd {
             return Err("expected a DSD recording".into());
+        }
+        if self.header.adaptive_dsd() {
+            let footer = self.footer.as_ref().ok_or("missing DSD seek index")?;
+            return super::adaptive_dsd::read_range(
+                &mut self.reader, (&self.header, self.start, footer), first, count, out,
+            );
         }
         self.read_units(first, count, out)
     }

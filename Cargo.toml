@@ -1,12 +1,24 @@
 [package]
 name = "tola"
-version = "1.1.0"
+version = "1.2.0"
 default-run = "tola"
 edition = "2024"
 license = "MIT"
 publish = false
 
+# Reuse the SDK source as an rlib only. The standalone CLI keeps its own
+# kernel feature set and does not build a second tola.dll or tola.pdb.
+[lib]
+name = "tola_sdk"
+path = "archive/src/lib.rs"
+
+[features]
+portable-dsd = []
+
 [dependencies]
+tempfile = "3.27"
+md5 = "0.8"
+ebur128 = "0.1.10"
 crc32fast = "1.5"
 adaptive_stereo_predictor = { package = "tola-kernel-file", path = "kernels/file" }
 archive_predictor = { package = "tola-kernel-archive", path = "kernels/archive" }

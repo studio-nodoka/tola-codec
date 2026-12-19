@@ -37,13 +37,14 @@ mod jump;
 mod position;
 #[allow(dead_code)]
 mod wave {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/wave.rs"));
+    include!("../../src/wave.rs");
     pub(super) fn describe(body: &[u8]) -> crate::AnyResult<(Format, u32, Sample)> {
         Ok(parse_format(body)?)
     }
 }
 #[path = "../../src/bin/tola/paths.rs"]
 mod paths;
+pub mod adaptive_dsd;
 mod foreign;
 mod operations;
 mod riff;
@@ -122,11 +123,17 @@ impl Recording {
     }
     fn from_file(mut file: File) -> AnyResult<Self> {
         let (header, start, frames, footer, playback) = native::Playback::open(&mut file)?;
+        if header.adaptive_dsd() {
+            adaptive_dsd::validate(&header)?;
+        }
         Ok(Self { file, header, start, frames, footer, playback })
     }
     /// The compression technology selected for the recording.
     pub fn compression(&self) -> Compression {
         self.header.compression()
+    }
+    pub fn is_adaptive_dsd(&self) -> bool {
+        self.header.adaptive_dsd()
     }
     pub fn format(&self) -> Format {
         self.header.audio
@@ -160,6 +167,9 @@ impl Recording {
     pub fn read_dsd(&mut self, first: u64, count: u64, out: impl Write) -> AnyResult<()> {
         if self.sample() != Sample::Dsd {
             return Err("expected a DSD recording".into());
+        }
+        if self.is_adaptive_dsd() {
+            return adaptive_dsd::range(self, first, count, out);
         }
         self.read_units(first, count, out)
     }
@@ -197,6 +207,9 @@ impl Recording {
     }
     fn decode_with_threads(&mut self, out: impl Write, threads: Option<usize>) -> AnyResult<()> {
         self.file.seek(SeekFrom::Start(self.start))?;
+        if self.is_adaptive_dsd() {
+            return self.read_dsd(0, self.frames, out);
+        }
         let file = self.file.try_clone()?;
         let frames = if self.header.collection().is_some() {
             native::decode_collection_file(&self.header, file, self.start, out, Some(available(threads)))?

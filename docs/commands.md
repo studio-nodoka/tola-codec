@@ -2,7 +2,7 @@
 
 [Build the CLI](../README.md#convert-a-recording) · [Choose a preset](../README.md#tola-presets) · [Desktop converter](../converter/README.md)
 
-Use `tola` to convert WAV audio, extract clips or capture a live stream.
+Use `tola` to convert WAV audio, encode [Adaptive DSD](#adaptive-dsd), extract clips or capture a live stream.
 Use [`tola-archive`](#preserve-the-original-file) if you need to restore the exact source file or store native DSD.
 Choose new names for output files.
 
@@ -94,6 +94,21 @@ Supported sources include the following formats.
 - DSF and uncompressed DSDIFF (DFF) with native DSD
 
 For FLAC, Apple Lossless and raw PCM, see [converter inputs](../converter/README.md#input-formats).
+
+## Adaptive DSD
+
+Choose `--adaptive-dsd` for a stereo DSF recorded at DSD64, DSD128 or DSD256. It keeps the original one-bit audio, file header, padding and tags. Standard, Fast, Archive and Live keep their existing behavior. Leave off this option for DFF, multichannel DSF or other DSF layouts supported by `tola-archive`.
+
+~~~sh
+tola encode --adaptive-dsd --verify input.dsf music.tola
+tola info music.tola
+tola verify-dsd music.tola
+tola decode music.tola restored.dsf
+~~~
+
+You can also use `tola-archive encode --adaptive-dsd --seal --verify` to include an encoded-data checksum for `quick-verify`. Both tools accept `read-dsd music.tola 0 4096` to write the first 4,096 packed bytes from each channel to standard output. Output alternates left and right bytes, with the earliest bit first in the most significant position.
+
+Adaptive DSD requires a 92-byte header, least-significant-bit-first packing, 4,096 bytes per channel block and at most 16 MiB after the audio. An unsupported input or a conflicting preset returns an error. Use TOLA 1.2.0 or SDK 0.8.0 to read these files.
 
 ## Capture Live audio
 

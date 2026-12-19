@@ -64,6 +64,7 @@ Native packets carry full-width 16- or 24-bit mono or stereo integer PCM. The PC
 - `3` stores IEEE float, either 32 or 64 bits at full width.
 - `4` stores DSD in fixed recordings. Width and valid bits are both 1. `DSDI` holds the exact bit count per channel as a u64. Round that count up to whole bytes for the frame count. Pack the earliest bit first in the most significant bit.
 - `5` stores Adaptive Multichannel PCM, 3–16 channels of 24-bit integers in three bytes each. Use the descriptor to distinguish it from type 1 with the same sample format.
+- `6` stores Adaptive DSD for fixed stereo DSF. Width and valid bits are 1. `DSDI` stores the exact bit count per channel as for type 4. The packed channel rate is 352,800, 705,600 or 1,411,200 bytes per second.
 
 One-byte integers are unsigned. Wider integers use little-endian two’s complement. Preserve all bits, including low padding below left-aligned valid bits and the exact bit patterns of floats. Assign speaker positions in increasing mask-bit order, then keep any remaining channels in source order. The mask cannot specify more positions than channels.
 
@@ -112,6 +113,12 @@ Each plane starts with a u32 length. A positive length counts a mode byte, u32 p
 **Adaptive Multichannel, type 5.** One [joint packet](../src/bin/tola/adaptive_multichannel.rs) covers all channels. The limit is 6,144 frames for Live, 12,288 for fixed audio with 3–7 channels, or `128 * floor(64512 / (128 * channels))` for fixed audio with 8–16 channels. Live uses `0x88`.
 
 The stripe count is followed by a u32 body length. The body contains ASCII `W`, `u32(CRC(payload) XOR key)`, the unmodified u32 decoded PCM CRC and the payload. Subtract nine from the body length to get the payload size. It must be positive and no larger than the decoded PCM size. Equal sizes indicate raw PCM.
+
+**Adaptive DSD, type 6.** The `ADSD` record contains the original 92-byte DSF header, an optional 12,800-byte model and the exact DSF trailer. The header gives the original file length and bit count. The payload occupies 8,192 bytes per 32,768 input bits per channel, rounded up to complete blocks. The remaining trailer length determines whether the model is present.
+
+After the stripe count, store a u32 payload length, a u32 CRC of the payload XORed with the position key, then the payload. A full stripe carries 65,536 packed frames. Literal stripes preserve the original stereo blocks. A shorter payload starts with 32 little-endian u16 lane lengths followed by the coded lanes. See the [Adaptive DSD implementation](../archive/src/adaptive_dsd/mod.rs) for the lane layout and decoding rules.
+
+The seek table indexes physical stripes. Translate the requested time to a stripe and channel pair before seeking. Ten independent prediction chains restart every 72 stripes per chain. A final partial stripe starts independently. The digest covers the chronological, MSB-first interleaved packed audio through the last valid byte. DSF block padding, header and trailer are excluded.
 
 ## Seek index and footer
 

@@ -10,6 +10,9 @@ pub fn index_file(
     md5: bool,
 ) -> AnyResult<()> {
     let mut rec = Recording::open(src)?;
+    if rec.is_adaptive_dsd() {
+        return Err("Adaptive DSD has its own interleaved seek index. Use read-dsd.".into());
+    }
     rec.file.lock_shared()?;
     if requested.len() > 65536 {
         return Err("too many requested seek points".into());
@@ -77,6 +80,9 @@ pub fn index_file(
 /// the native index/footer and external metadata for container muxers.
 pub fn packet_layout(src: &Path, mut out: impl Write) -> AnyResult<()> {
     let mut rec = Recording::open(src)?;
+    if rec.is_adaptive_dsd() {
+        return Err("Adaptive DSD has its own interleaved seek index. Use read-dsd.".into());
+    }
     rec.file.lock_shared()?;
     rec.decode_with_threads(io::sink(), None)?;
     rec.verify_attachments()?;

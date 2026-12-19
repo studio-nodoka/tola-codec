@@ -12,6 +12,7 @@ class Compression(Enum):
     ADAPTIVE_STEREO = 1
     EXTENDED_STEREO = 2
     ADAPTIVE_MULTICHANNEL = 3
+    ADAPTIVE_DSD = 4
 
 
 class Preset(Enum):
@@ -93,6 +94,12 @@ class Codec:
             "tola_open_utf8": (c.c_void_p, [c.c_char_p]),
             "tola_close": (None, [c.c_void_p]),
             "tola_get_info": (c.c_int32, [c.c_void_p, c.POINTER(_Info)]),
+            "tola_get_dsd_samples": (c.c_int32, [c.c_void_p, c.POINTER(c.c_uint64)]),
+            "tola_verify_adaptive_dsd": (c.c_int32, [c.c_void_p]),
+            "tola_read_dsd": (
+                c.c_int32,
+                [c.c_void_p, c.c_uint64, c.c_uint64, _Pcm, c.c_void_p],
+            ),
             "tola_read_range": (
                 c.c_int32,
                 [c.c_void_p, c.c_uint64, c.c_uint64, _Pcm, c.c_void_p],
@@ -113,6 +120,13 @@ class Codec:
         if not isinstance(preset, Preset):
             raise TypeError("preset must be a tola.Preset")
         self._check(self._lib.tola_encode_file(_path(source), _path(output), preset.value, _workers(workers)))
+
+    def encode_adaptive_dsd(self, source, output, *, workers=0, verify=False):
+        """Encode a stereo LSB-first DSF with the Adaptive DSD method."""
+        if type(workers) is not int or not 0 <= workers <= 0xFFFFFFFF:
+            raise ValueError("workers must fit an unsigned 32-bit integer")
+        flags = 16 | (4 if verify else 0)
+        self._check(self._lib.tola_encode_file(_path(source), _path(output), flags, workers))
 
     def restore(self, source, output, *, workers=0):
         """Restore the source with the same worker limits as encode."""
@@ -142,7 +156,31 @@ class Codec:
         finally:
             self._lib.tola_close(handle)
 
+    def dsd_samples(self, path):
+        """Return the exact count of one-bit samples per channel."""
+        handle = self._open(path)
+        try:
+            samples = c.c_uint64()
+            self._check(self._lib.tola_get_dsd_samples(handle, c.byref(samples)))
+            return samples.value
+        finally:
+            self._lib.tola_close(handle)
+
+    def verify_adaptive_dsd(self, path):
+        handle = self._open(path)
+        try:
+            self._check(self._lib.tola_verify_adaptive_dsd(handle))
+        finally:
+            self._lib.tola_close(handle)
+
+    def read_dsd(self, path, first, count):
+        """Read interleaved MSB-first DSD. Both arguments count bytes per channel."""
+        return self._read(self._lib.tola_read_dsd, path, first, count)
+
     def read_frames(self, path, first, count):
+        return self._read(self._lib.tola_read_range, path, first, count)
+
+    def _read(self, reader, path, first, count):
         if not (0 <= first < 2**64 and 0 <= count < 2**64):
             raise ValueError("Frame offsets and counts must fit uint64")
         chunks = []
@@ -160,7 +198,7 @@ class Codec:
 
         handle = self._open(path)
         try:
-            status = self._lib.tola_read_range(handle, first, count, append, None)
+            status = reader(handle, first, count, append, None)
             if failure is not None:
                 raise failure
             self._check(status)

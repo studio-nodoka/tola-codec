@@ -4,7 +4,7 @@
 
 For simple file conversion you can run the [command-line tools](commands.md) and check the exit status.
 Use the SDK when your app needs to play, seek, encode or stream audio directly.
-SDK 0.7.2 writes TOLA v1 recordings. It shares its codec with the command-line tools and desktop converter.
+SDK 0.8.0 and the TOLA 1.2.0 command-line tools write TOLA v1 recordings.
 To inspect or edit a header without decoding the audio, use [`tola::container::Header`](TOLA-v1.md#read-or-write-a-header).
 
 ## Rust
@@ -77,6 +77,26 @@ TOLA defaults to Adaptive Multichannel for 3–16 channels of 24-bit integer PCM
 All three file presets use the same encoding for these recordings. Live uses shorter packets.
 
 The reader follows the file's sample descriptor. Earlier recordings with descriptor 1 use channel groups and report `Compression::Other`. Descriptor 5 selects Adaptive Multichannel. Both can contain the same PCM format. For output compatible with SDK 0.4.0, Rust callers can use `archive_tagged_with_surround(src, dst, &opts, &[], None, SurroundMode::Legacy)`. Existing encoding functions keep their defaults.
+
+## Encode and read Adaptive DSD
+
+For stereo, least-significant-bit-first DSF at DSD64, DSD128 or DSD256, request Adaptive DSD explicitly. Existing calls to `archive` keep their current behavior. Both `Recording` and `PcmReader` identify these files as `Compression::AdaptiveDsd`.
+
+~~~rust
+use tola::{ArchiveOptions, Recording, adaptive_dsd, restore};
+
+fn convert() -> tola::AnyResult<()> {
+    let options = ArchiveOptions { verify: true, ..Default::default() };
+    adaptive_dsd::archive("track.dsf", "track.tola", &options)?;
+    let mut file = Recording::open("track.tola")?;
+    let mut bytes = Vec::new();
+    file.read_dsd(0, file.frames().min(4096), &mut bytes)?;
+    file.verify_adaptive_dsd()?;
+    restore("track.tola", "restored.dsf")
+}
+~~~
+
+A range read checks the packets it needs. Full verification checks all packets, the seek table and the recording digest. `restore` recreates the DSF including file padding and tags. On supported x64 processors the library selects vector instructions at runtime. Build the SDK with `--features portable-dsd` to force the portable implementation.
 
 ## Identify the compression technology
 

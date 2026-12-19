@@ -311,6 +311,15 @@ pub unsafe extern "C" fn tola_get_dsd_samples(handle: *const Recording, out: *mu
     })
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tola_verify_adaptive_dsd(handle: *mut Recording) -> i32 {
+    checked(-1, || {
+        let rec = unsafe { handle.as_mut() }.ok_or("null handle")?;
+        rec.verify_adaptive_dsd()?;
+        Ok(0)
+    })
+}
+
 unsafe fn owned_path(s: *const c_char) -> AnyResult<std::path::PathBuf> {
     if s.is_null() {
         return Err("missing file path".into());
@@ -330,7 +339,7 @@ pub unsafe extern "C" fn tola_encode_file(
     threads: u32,
 ) -> i32 {
     checked(-1, || {
-        if flags & !15 != 0 {
+        if flags & !31 != 0 {
             return Err("unknown archive option".into());
         }
         let options = super::ArchiveOptions {
@@ -344,11 +353,13 @@ pub unsafe extern "C" fn tola_encode_file(
             verify: flags & 4 != 0,
             threads: workers(threads),
         };
-        super::archive(
-            unsafe { owned_path(src)? },
-            unsafe { owned_path(dst)? },
-            &options,
-        )?;
+        let src = unsafe { owned_path(src)? };
+        let dst = unsafe { owned_path(dst)? };
+        if flags & 16 != 0 {
+            super::adaptive_dsd::archive(src, dst, &options)?;
+        } else {
+            super::archive(src, dst, &options)?;
+        }
         Ok(0)
     })
 }

@@ -22,16 +22,18 @@ pub enum Compression {
     AdaptiveStereo = 1,
     ExtendedStereo = 2,
     AdaptiveMultichannel = 3,
+    AdaptiveDsd = 4,
 }
 
 impl Compression {
-    /// No additional label for formats outside the three named technologies.
+    /// No additional label for formats outside the named technologies.
     pub fn display_name(self) -> Option<&'static str> {
         match self {
             Self::Other => None,
             Self::AdaptiveStereo => Some("Adaptive Stereo"),
             Self::ExtendedStereo => Some("Extended Stereo"),
             Self::AdaptiveMultichannel => Some("Adaptive Multichannel"),
+            Self::AdaptiveDsd => Some("Adaptive DSD"),
         }
     }
 }
@@ -84,7 +86,15 @@ impl Header {
         if self.adaptive_multichannel { 4 * 1024 } else { 64 * 1024 }
     }
 
+    /// Descriptor 6 is reserved for indexed DSF with the ADSD wrapper.
+    pub fn adaptive_dsd(&self) -> bool {
+        self.sample == Sample::Dsd && self.tags.extras.iter().any(|(id, _)| id == b"ADSD")
+    }
+
     pub fn compression(&self) -> Compression {
+        if self.adaptive_dsd() {
+            return Compression::AdaptiveDsd;
+        }
         if self.adaptive_multichannel {
             return Compression::AdaptiveMultichannel;
         }
@@ -105,6 +115,11 @@ impl Header {
             if self.profile == Profile::Live || self.frames != Some(count.div_ceil(8)) || f.rate.checked_mul(8).is_none() {
                 return Err("invalid packed DSD sample description".into());
             }
+        }
+        if self.adaptive_dsd() && (self.native || self.profile != Profile::File
+            || f.channels != 2 || f.width != 1 || !matches!(f.rate, 352800 | 705600 | 1411200)
+            || self.tags.extras.iter().filter(|(id, _)| id == b"ADSD").count() != 1) {
+            return Err("invalid Adaptive DSD descriptor".into());
         }
         if self.strong && !self.native {
             return Err("invalid native digest flag".into());
@@ -172,6 +187,7 @@ impl Header {
                 Sample::Integer(_) if self.adaptive_multichannel => 5,
                 Sample::Integer(_) => 1,
                 Sample::Float => 3,
+                Sample::Dsd if self.adaptive_dsd() => 6,
                 Sample::Dsd => 4,
             };
             h.extend(tag.to_le_bytes());
@@ -219,6 +235,7 @@ impl Header {
         let full_bits = u16::from(h[7]) * 8;
         let native = h[5] & 0x40 != 0;
         let mut adaptive_multichannel = false;
+        let mut adaptive_dsd = false;
         let sample = if !native {
             let mut descriptor = [0; 4];
             src.read_exact(&mut descriptor)?;
@@ -232,6 +249,10 @@ impl Header {
                 1 => Sample::Integer(bits),
                 3 if bits == full_bits => Sample::Float,
                 4 if bits == 1 => Sample::Dsd,
+                6 if bits == 1 => {
+                    adaptive_dsd = true;
+                    Sample::Dsd
+                }
                 _ => return Err("unsupported TOLA sample descriptor".into()),
             }
         } else {
@@ -265,6 +286,9 @@ impl Header {
             frames: (frames != u64::MAX).then_some(frames),
             tags: Metadata::read(&meta)?,
         };
+        if adaptive_dsd != header.adaptive_dsd() {
+            return Err("Adaptive DSD marker and sample descriptor disagree".into());
+        }
         header.check()?;
         Ok(header)
     }

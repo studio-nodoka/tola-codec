@@ -10,6 +10,7 @@ public enum Compression: UInt8 {
     case adaptiveStereo = 1
     case extendedStereo = 2
     case adaptiveMultichannel = 3
+    case adaptiveDSD = 4
 }
 
 public struct RecordingInfo {
@@ -59,6 +60,13 @@ public enum Tola {
         }
     }
 
+    public static func encodeAdaptiveDSD(_ source: String, to output: String, workers: UInt32 = 0,
+                                         verify: Bool = false) throws {
+        try validate(source, output)
+        let flags = UInt32(TOLA_ENCODE_ADAPTIVE_DSD) | (verify ? UInt32(TOLA_VERIFY) : 0)
+        guard tola_encode_file(source, output, flags, workers) == 0 else { throw lastError() }
+    }
+
     public static func restore(_ source: String, to output: String, workers: UInt32 = 0) throws {
         try validate(source, output)
         guard tola_restore_file(source, output, workers) == 0 else { throw lastError() }
@@ -83,11 +91,35 @@ public enum Tola {
         }
     }
 
+    public static func dsdSamples(_ path: String) throws -> UInt64 {
+        try withRecording(path) { handle in
+            var samples: UInt64 = 0
+            guard tola_get_dsd_samples(handle, &samples) == 0 else { throw lastError() }
+            return samples
+        }
+    }
+
+    public static func verifyAdaptiveDSD(_ path: String) throws {
+        try withRecording(path) { handle in
+            guard tola_verify_adaptive_dsd(handle) == 0 else { throw lastError() }
+        }
+    }
+
+    /// Read MSB-first interleaved DSD. Offsets and lengths are bytes per channel.
+    public static func readDSD(_ path: String, first: UInt64, count: UInt64) throws -> Data {
+        try read(path, first: first, count: count, dsd: true)
+    }
+
     public static func readFrames(_ path: String, first: UInt64, count: UInt64) throws -> Data {
+        try read(path, first: first, count: count, dsd: false)
+    }
+
+    private static func read(_ path: String, first: UInt64, count: UInt64, dsd: Bool) throws -> Data {
         try withRecording(path) { handle in
             var result = Data()
             let status = withUnsafeMutablePointer(to: &result) { output in
-                tola_read_range(handle, first, count, { ctx, bytes, size in
+                let reader = dsd ? tola_read_dsd : tola_read_range
+                return reader(handle, first, count, { ctx, bytes, size in
                     guard let ctx, let bytes else { return -1 }
                     ctx.assumingMemoryBound(to: Data.self).pointee.append(bytes, count: size)
                     return 0

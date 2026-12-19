@@ -67,6 +67,12 @@ fn execute(call: &Invocation) -> AnyResult<()> {
             Ok(())
         })?,
         ("verify-attachments", [src]) => Recording::open(src)?.verify_attachments()?,
+        ("encode", [src, dst]) if call.has("--adaptive-dsd") => {
+            if call.has("--legacy-surround") {
+                return Err("surround options do not apply to Adaptive DSD".into());
+            }
+            tola::adaptive_dsd::archive(src, dst, &opts)?;
+        }
         ("encode", [src, dst]) => {
             let surround = if call.has("--legacy-surround") {
                 tola::SurroundMode::Legacy
@@ -152,6 +158,10 @@ fn execute(call: &Invocation) -> AnyResult<()> {
             let mut out = io::BufWriter::new(io::stdout().lock());
             rec.read_range(first, count, &mut out)?;
             out.flush()?;
+        }
+        ("verify-dsd", [src]) => {
+            Recording::open(src)?.verify_adaptive_dsd()?;
+            println!("Adaptive DSD audio and seek index verified.");
         }
         ("quick-verify", [src]) => {
             Recording::open(src)?.quick_verify()?;

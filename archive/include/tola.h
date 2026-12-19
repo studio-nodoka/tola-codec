@@ -19,7 +19,8 @@ enum {
     TOLA_COMPRESSION_OTHER = 0,
     TOLA_ADAPTIVE_STEREO = 1,
     TOLA_EXTENDED_STEREO = 2,
-    TOLA_ADAPTIVE_MULTICHANNEL = 3
+    TOLA_ADAPTIVE_MULTICHANNEL = 3,
+    TOLA_ADAPTIVE_DSD = 4
 };
 typedef struct {
     uint64_t frames;
@@ -65,6 +66,9 @@ int32_t tola_get_record(const TolaRecording *, uint32_t index, uint8_t record_id
 int32_t tola_read_range(TolaRecording *, uint64_t first, uint64_t count, TolaPcm, void *context);
 int32_t tola_decode(TolaRecording *, TolaPcm, void *context);
 int32_t tola_get_dsd_samples(const TolaRecording *, uint64_t *bit_samples_per_channel);
+/* Verify the complete Adaptive DSD recording, including its seek index. */
+int32_t tola_verify_adaptive_dsd(TolaRecording *);
+/* Read packed octets per channel, interleaved and MSB first. */
 int32_t tola_read_dsd(TolaRecording *, uint64_t first_octet, uint64_t octets, TolaPcm, void *context);
 
 typedef struct TolaLive TolaLive;
@@ -83,7 +87,10 @@ void tola_live_close(TolaLive *);
 /* Choose one preset. Stereo uses Adaptive Stereo (Standard/Fast) or Extended Stereo (Archive).
    All presets automatically use Adaptive Multichannel for packed 24-bit PCM with 3-16 channels.
    TOLA_SEAL and TOLA_VERIFY work with every preset. Decoding is automatic. */
-enum { TOLA_STANDARD = 0, TOLA_ARCHIVE = 1, TOLA_SEAL = 2, TOLA_VERIFY = 4, TOLA_FAST = 8 };
+enum { TOLA_STANDARD = 0, TOLA_ARCHIVE = 1, TOLA_SEAL = 2, TOLA_VERIFY = 4, TOLA_FAST = 8,
+       TOLA_ENCODE_ADAPTIVE_DSD = 16 };
+/* Explicit LSB-first stereo DSF encoding at DSD64/128/256. Combine
+   TOLA_ENCODE_ADAPTIVE_DSD only with TOLA_SEAL and/or TOLA_VERIFY. */
 /* Both file paths are NUL-terminated UTF-8. Outputs must be new files.
    Workers is an upper limit. Use 0 for automatic selection or 1 for a single worker.
    Worker counts do not change the recording format. */

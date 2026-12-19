@@ -273,6 +273,13 @@ impl Recording {
         threads: Option<usize>,
         work: &Path,
     ) -> AnyResult<()> {
+        if self.is_adaptive_dsd() {
+            let mut tmp = tempfile::NamedTempFile::new_in(work)?;
+            adaptive_dsd::restore(self, Some(tmp.as_file_mut()), threads)?;
+            tmp.rewind()?;
+            io::copy(&mut tmp, &mut out)?;
+            return Ok(out.flush()?);
+        }
         if unique(&self.header.tags, b"FSRC")?.is_some() {
             // Some mounted filesystems cannot truncate an unlinked file.
             // Keep the name until the wrapper and its exact length are restored.
@@ -300,6 +307,9 @@ pub fn restore_with_threads(
     let mut rec = Recording::open(src)?;
     let workers = available(threads);
     fresh(dst.as_ref(), |out| {
+        if rec.is_adaptive_dsd() {
+            return adaptive_dsd::restore(&mut rec, Some(out), threads);
+        }
         if unique(&rec.header.tags, b"FSRC")?.is_some() {
             return foreign::restore(&mut rec, out, threads, output_directory(dst.as_ref()));
         }

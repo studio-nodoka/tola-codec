@@ -12,6 +12,7 @@ pub const COMMANDS: &[Command] = &[
             WORKERS,
             FILE_OPTIONS,
             &[
+                Opt("--adaptive-dsd", "Encode stereo LSB-first DSF at DSD64, DSD128 or DSD256. Use without --fast or --archive."),
                 Opt("--seal", "Store a hash of the encoded audio, index and footer."),
                 Opt(
                     "--verify",
@@ -28,6 +29,11 @@ pub const COMMANDS: &[Command] = &[
     Command(
         "seal INPUT.tola OUTPUT.tola",
         "Verify a recording and write a sealed copy.",
+        &[],
+    ),
+    Command(
+        "verify-dsd INPUT.tola",
+        "Check all Adaptive DSD packets, seek offsets and the recording digest.",
         &[],
     ),
     Command(

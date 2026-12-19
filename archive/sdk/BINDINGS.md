@@ -1,12 +1,12 @@
 # TOLA language bindings
 
-Extract the [native SDK](README.md) for your system. All four examples use its 0.7.2 library.
+Extract the [native SDK](README.md) for your system. All four examples use its 0.8.0 library.
 Each example converts `song.wav` with Standard, reads up to one second of audio from the start,
 then restores the whole source file. Use a fresh folder for each example.
 
 A frame contains one sample per channel. The first frame is zero.
 The examples use one worker. Omit the worker argument or pass zero to let TOLA decide.
-For live streams, metadata or direct access to packed DSD, use the [C API](README.md).
+For live streams or metadata, use the [C API](README.md).
 
 ## C++11
 
@@ -90,3 +90,12 @@ Use `Preset.FAST` or `Preset.ARCHIVE` to change the preset. Read `info.compressi
 Keep the sample order in each frame. A speaker mask of zero means the file leaves speaker positions unspecified.
 TOLA chooses Adaptive Multichannel automatically for 3–16 channels of 24-bit integer PCM stored in three bytes per sample.
 The decoder chooses the correct mode whenever you open a file.
+
+## Adaptive DSD
+
+Choose this method explicitly for a stereo LSB-first DSF at DSD64, DSD128 or DSD256. The ordinary restore call recognizes it automatically. All readers return interleaved MSB-first bytes. Both range arguments are in bytes per channel. Use the exact bit count to handle the final byte.
+
+- **C++** calls `tola::encode_adaptive_dsd(source, output)`. Use `recording.read_dsd(first, count)`, `recording.dsd_samples()` and `recording.verify_adaptive_dsd()`.
+- **Python** calls `codec.encode_adaptive_dsd(source, output, verify=True)`. Use `codec.read_dsd(output, first, count)`, `codec.dsd_samples(output)` and `codec.verify_adaptive_dsd(output)`.
+- **Swift** calls `try Tola.encodeAdaptiveDSD(source, to: output)`. Use `try Tola.readDSD(output, first: first, count: count)`, `try Tola.dsdSamples(output)` and `try Tola.verifyAdaptiveDSD(output)`.
+- **Kotlin** calls `codec.encodeAdaptiveDsd(source, output)`. Use `codec.readDsd(output, first, count)`, `codec.dsdSamples(output)` and `codec.verifyAdaptiveDsd(output)`.

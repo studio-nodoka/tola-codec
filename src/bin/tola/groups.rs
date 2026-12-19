@@ -2,6 +2,7 @@ use super::{AnyResult, Header, Profile, index, read_u32};
 use std::io::{self, Cursor, Read, Write};
 
 pub(super) fn stripe_limit(h: &Header) -> usize {
+    if h.adaptive_dsd() { return 65_536; }
     if h.adaptive_multichannel {
         return super::adaptive_multichannel::frames(h);
     }
@@ -170,6 +171,7 @@ pub fn encode(
     workers: usize,
     fast: bool,
 ) -> AnyResult<()> {
+    if h.adaptive_dsd() { return Err("use the Adaptive DSD encoder".into()); }
     if h.adaptive_multichannel {
         super::adaptive_multichannel::stream(h, src, dst, workers, false)?;
         return Ok(());
@@ -349,6 +351,7 @@ pub fn decode(
     mut dst: impl Write,
     workers: usize,
 ) -> AnyResult<u64> {
+    if h.adaptive_dsd() { return Err("use the Adaptive DSD reader".into()); }
     if h.adaptive_multichannel {
         return super::adaptive_multichannel::stream(h, src, dst, workers, true);
     }
@@ -402,6 +405,7 @@ pub fn range(
     count: u64,
     mut dst: impl Write,
 ) -> AnyResult<()> {
+    if h.adaptive_dsd() { return Err("use the Adaptive DSD reader".into()); }
     use std::io::{BufReader, Seek, SeekFrom};
     let total = h.frames.or_else(|| footer.map(|f| f.frames));
     let end = if let Some(f) = footer {

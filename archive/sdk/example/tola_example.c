@@ -31,11 +31,6 @@ int main(int argc, char **argv)
         tola_close(recording);
         return 1;
     }
-    if (info.packed_dsd) {
-        fprintf(stderr, "This example requires PCM input\n");
-        tola_close(recording);
-        return 1;
-    }
     FILE *output = fopen(argv[2], "wbx");
     if (!output) {
         perror(argv[2]);
@@ -46,7 +41,8 @@ int main(int argc, char **argv)
     uint64_t first = info.frames / 2;
     uint64_t remaining = info.frames - first;
     uint64_t count = remaining < info.rate ? remaining : info.rate;
-    int failed = tola_read_range(recording, first, count, write_pcm, output) != 0;
+    int failed = (info.packed_dsd ? tola_read_dsd : tola_read_range)(
+        recording, first, count, write_pcm, output) != 0;
     if (failed)
         fprintf(stderr, "%s\n", tola_last_error());
     if (fclose(output) != 0) {

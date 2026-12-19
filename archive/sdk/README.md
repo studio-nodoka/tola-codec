@@ -1,6 +1,6 @@
 # TOLA SDK for C
 
-Use SDK 0.7.2 to convert a file, play part of a track or record a live stream.
+Use SDK 0.8.0 to convert a file, play part of a track or record a live stream.
 For C++, Python, Swift or Kotlin, start with the [language examples](BINDINGS.md).
 
 ## Get the library
@@ -63,7 +63,7 @@ See `include/tola.h` for all functions and for how long pointers remain valid.
 ### Read the format
 
 - `TolaInfo.width` gives bytes per sample. Keep the original order of all `channels`. The `mask` field identifies speaker positions. Zero means the file leaves them unspecified.
-- `TolaInfo.compression` identifies the coding used for playback. Display Adaptive Stereo for `TOLA_ADAPTIVE_STEREO`, Extended Stereo for `TOLA_EXTENDED_STEREO` and Adaptive Multichannel for `TOLA_ADAPTIVE_MULTICHANNEL`. Omit the extra label for `TOLA_COMPRESSION_OTHER`.
+- `TolaInfo.compression` identifies the coding used for playback. Display Adaptive Stereo for `TOLA_ADAPTIVE_STEREO`, Extended Stereo for `TOLA_EXTENDED_STEREO`, Adaptive Multichannel for `TOLA_ADAPTIVE_MULTICHANNEL` and Adaptive DSD for `TOLA_ADAPTIVE_DSD`. Omit the extra label for `TOLA_COMPRESSION_OTHER`.
 - Standard and Fast share the Adaptive Stereo label. All file presets automatically use Adaptive Multichannel for 3–16 channels of 24-bit integer PCM stored in three bytes per sample.
 - For an Ogg stream, use the information returned by `tola_ogg_open`.
 
@@ -84,3 +84,9 @@ cmake --build build --config Release
 ~~~
 
 Run `tola_example source.wav output.tola restored.wav` to round-trip a file. With `tola_example input.tola excerpt.pcm` the example reads up to one second from the midpoint. Visual Studio places the executable under `build/Release`. Single-configuration generators normally use `build`.
+
+## Adaptive DSD
+
+Pass `TOLA_ENCODE_ADAPTIVE_DSD` to `tola_encode_file` for a stereo LSB-first DSF at DSD64, DSD128 or DSD256. You can add `TOLA_VERIFY` to compare the restored file and `TOLA_SEAL` for a quick integrity check. Do not combine this option with Fast or Archive. The four presets retain their existing encoding behavior.
+
+An open recording reports `TOLA_ADAPTIVE_DSD` in `TolaInfo.compression`. Use `tola_get_dsd_samples` for the exact bit count per channel. `tola_read_dsd` takes a starting offset and count in bytes per channel and delivers interleaved, MSB-first data. Check the return status after the final callback. Call `tola_verify_adaptive_dsd` to validate the complete recording or `tola_restore_file` to restore the source DSF.
