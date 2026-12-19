@@ -2,9 +2,11 @@
 
 **TOLA is a lossless audio codec that delivers compression beyond FLAC-8 at throughput speeds higher than FLAC-0**
 
+## Downloads
+
 <!-- converter-downloads -->
 
-**Download TOLA Converter** for Windows x64 ([installer][windows-installer] · [portable app][windows-portable]) or macOS (Apple Silicon) ([installer][macos-installer] · [portable app][macos-portable]).
+**[TOLA Converter 0.9.5](https://github.com/studio-nodoka/tola-codec/releases/tag/converter-v0.9.5)** · Windows x64 ([installer][windows-installer] · [portable app][windows-portable]) · macOS (Apple Silicon) ([installer][macos-installer] · [portable app][macos-portable])
 
 [windows-installer]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.5/TOLA-Converter-0.9.5-windows-x64-setup.exe
 [windows-portable]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.5/TOLA-Converter-0.9.5-windows-x64-portable.exe
@@ -12,6 +14,12 @@
 [macos-portable]: https://github.com/studio-nodoka/tola-codec/releases/download/converter-v0.9.5/TOLA-Converter-0.9.5-macos-arm64-portable.zip
 
 <!-- /converter-downloads -->
+
+**[TOLA CLI 1.2.1](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.1)** · [Windows x64 (ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/cli-v1.2.1/TOLA-CLI-1.2.1-windows-x64.zip) · [macOS (Apple Silicon, DMG)](https://github.com/studio-nodoka/tola-codec/releases/download/cli-v1.2.1/TOLA-CLI-1.2.1-macos-arm64.dmg)
+
+**[TOLA SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1)** · [Windows x64 (ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/sdk-v0.8.1/tola-c-sdk-0.8.1-x86_64-pc-windows-msvc.zip) · [macOS (Apple Silicon, ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/sdk-v0.8.1/tola-c-sdk-0.8.1-aarch64-apple-darwin.zip)
+
+## Guides
 
 [Converter guide](converter/README.md) · [Performance report](https://studio-nodoka.github.io/tola-codec/) · [TOLA container format](docs/TOLA-v1.md) · [Command line](docs/commands.md) · [Rust](docs/integration.md) · [C](archive/sdk/README.md) · [C++, Python, Swift and Kotlin](archive/sdk/BINDINGS.md)
 
@@ -36,8 +44,11 @@
 
 If you already have [TOLA Converter](converter/README.md), drop in a file, leave **Standard** selected and click **Convert**.
 
-For the command line, install current stable Rust with Cargo and a C compiler. On Windows use the MSVC toolchain, C++ build tools and Windows SDK.
-From the repository root, build the command with `cargo tola-release`. Add `target/release` to your `PATH`, then try this with a WAV file and two unused output names.
+For the command line, [download the CLI](#downloads) and add the folder containing `tola` to your `PATH`.
+To build from source, install stable Rust with Cargo and a C compiler. On Windows use the MSVC toolchain, C++ build tools and Windows SDK.
+Run `cargo tola-release` from the repository root and add `target/release` to your `PATH`.
+
+Try these commands with a WAV file and two unused output names.
 
 ~~~sh
 tola encode --verify song.wav song.tola
