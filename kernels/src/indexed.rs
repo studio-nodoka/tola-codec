@@ -209,6 +209,10 @@ pub(super) fn ordered<S: Default + Send, B: Send>(
     for i in 0..window {
         submit.send(i)?;
     }
+    // Disconnect as soon as all work has been handed out. Workers
+    // drain queued jobs, then release their scratch while the writer
+    // is still emitting the last ordered results.
+    let mut submit = (window < count).then_some(submit);
     let inbox = Mutex::new(inbox);
     let inbox = &inbox;
     let process = &process;
@@ -238,8 +242,11 @@ pub(super) fn ordered<S: Default + Send, B: Send>(
                 pending.insert(index, value?);
                 while let Some(value) = pending.remove(&next) {
                     write(value)?;
-                    if next < count - window {
-                        submit.send(next + window)?;
+                    if let Some(sender) = &submit {
+                        sender.send(next + window)?;
+                        if next + window == count - 1 {
+                            submit = None;
+                        }
                     }
                     next += 1;
                 }

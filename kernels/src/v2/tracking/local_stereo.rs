@@ -1,5 +1,5 @@
 use crate::Result;
-const G: usize = 2048;
+pub(super) const G: usize = 2048;
 fn coefficients(a: &[i32], b: &[i32], stride: usize, cut: f64) -> [i8; 3] {
     if a.len() < 32 {
         return [0; 3];
@@ -106,17 +106,10 @@ fn process_inner<const INV: bool>(a: &[i32], b: &mut [i32], coeff: [i8; 3]) {
     if a.len() < 3 || coeff == [0; 3] {
         return;
     }
-    let [p, q, r] = coeff.map(i32::from);
     if a.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0) <= 1 << 20 {
-        for (i, z) in b[1..a.len() - 1].iter_mut().enumerate() {
-            let pred = (a[i] * p + a[i + 1] * q + a[i + 2] * r + 32) >> 6;
-            *z = if INV {
-                z.wrapping_add(pred)
-            } else {
-                z.wrapping_sub(pred)
-            };
-        }
+        process_bounded::<INV>(a, b, coeff);
     } else {
+        let [p, q, r] = coeff.map(i32::from);
         for (i, z) in b[1..a.len() - 1].iter_mut().enumerate() {
             let pred = ((i64::from(a[i]) * i64::from(p)
                 + i64::from(a[i + 1]) * i64::from(q)
@@ -129,6 +122,20 @@ fn process_inner<const INV: bool>(a: &[i32], b: &mut [i32], coeff: [i8; 3]) {
                 z.wrapping_sub(pred)
             };
         }
+    }
+}
+// Three signed byte coefficients and the rounding bias fit in i32 when
+// the anchor magnitude is at most 2^20.
+#[inline(always)]
+pub(super) fn process_bounded<const INV: bool>(a: &[i32], b: &mut [i32], coeff: [i8; 3]) {
+    let [p, q, r] = coeff.map(i32::from);
+    for (i, z) in b[1..a.len() - 1].iter_mut().enumerate() {
+        let pred = (a[i] * p + a[i + 1] * q + a[i + 2] * r + 32) >> 6;
+        *z = if INV {
+            z.wrapping_add(pred)
+        } else {
+            z.wrapping_sub(pred)
+        };
     }
 }
 pub(super) fn encode(a: &mut [i32], b: &mut [i32], out: &mut Vec<u8>) {

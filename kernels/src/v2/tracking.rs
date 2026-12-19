@@ -1258,26 +1258,25 @@ fn restore_stereo_prediction(
     a: &mut [i32],
     b: &mut [i32],
     route: Option<u8>,
+    taps: &[u8],
 ) -> Result<()> {
     if a.len() == fold::COUNT {
         if prediction == Prediction::RoutedOnly {
             routed::undo_filter(a, b, route.ok_or("missing folded route")?)?;
         }
-        return fold::restore_ar(a, b);
+        return fold::restore_ar(a, b, taps);
     }
     if prediction == Prediction::Independent {
-        return predict::Autoregressive::restore_pair(
+        predict::Autoregressive::restore_pair(
             &mut predict::Autoregressive::new(),
             &mut predict::Autoregressive::new(),
             a,
             b,
-        );
-    }
-    if let Some(route) = route {
-        routed::restore(a, b, route)
+        )?;
     } else {
-        Err("missing stereo route")
+        routed::restore(a, b, route.ok_or("missing stereo route")?)?;
     }
+    local_stereo::restore(a, b, taps)
 }
 #[cfg(tola_live)]
 fn restore_stereo_prediction(
@@ -1285,16 +1284,17 @@ fn restore_stereo_prediction(
     a: &mut [i32],
     b: &mut [i32],
     _route: Option<u8>,
+    taps: &[u8],
 ) -> Result<()> {
-    if a.len() == fold::COUNT {
-        return Ok(());
+    if a.len() != fold::COUNT {
+        predict::Autoregressive::restore_pair(
+            &mut predict::Autoregressive::new(),
+            &mut predict::Autoregressive::new(),
+            a,
+            b,
+        )?;
     }
-    predict::Autoregressive::restore_pair(
-        &mut predict::Autoregressive::new(),
-        &mut predict::Autoregressive::new(),
-        a,
-        b,
-    )
+    local_stereo::restore(a, b, taps)
 }
 
 fn restore_mono(
@@ -1804,8 +1804,7 @@ fn restore_selected(
                 scratch.resize(count, 0);
                 let side = &mut scratch[..count];
                 lanes.decode(anchor, side)?;
-                restore_stereo_prediction(prediction, anchor, side, route)?;
-                local_stereo::restore(anchor, side, taps)?;
+                restore_stereo_prediction(prediction, anchor, side, route, taps)?;
                 restore_innovations(anchor, low_a, motif_a)?;
                 restore_innovations(side, low_b, motif_b)?;
                 let bounds = [
@@ -1827,8 +1826,7 @@ fn restore_selected(
     let mut ex = vec![0; count];
     let mut ey = vec![0; count];
     lanes.decode(&mut ex, &mut ey)?;
-    restore_stereo_prediction(prediction, &mut ex, &mut ey, route)?;
-    local_stereo::restore(&mut ex, &mut ey, taps)?;
+    restore_stereo_prediction(prediction, &mut ex, &mut ey, route, taps)?;
     let a_bound = if shear.is_some() { 2 * bound } else { bound };
     let b_bound = if mode == 1 { bound } else { 2 * bound };
     if folded {

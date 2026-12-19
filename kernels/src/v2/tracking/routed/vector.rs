@@ -604,8 +604,16 @@ macro_rules! run_stereo_tiles {
                     let value = _mm_setr_epi32(*left, *right, 0, 0);
                     let (input, middle, error) = if $decode {
                         max_residual = _mm_max_epu32(max_residual, _mm_abs_epi32(value));
-                        let middle = _mm_add_epi32(value, short);
-                        (_mm_add_epi32(middle, long), middle, value)
+                        if LONG == SPAN {
+                            // The low lanes already hold long + short. Use that
+                            // rounded estimate directly, then recover the intermediate
+                            // for feedback. Both operations wrap at 32 bits.
+                            let input = _mm_add_epi32(value, estimates);
+                            (input, _mm_sub_epi32(input, long), value)
+                        } else {
+                            let middle = _mm_add_epi32(value, short);
+                            (_mm_add_epi32(middle, long), middle, value)
+                        }
                     } else {
                         let middle = _mm_sub_epi32(value, long);
                         (value, middle, _mm_sub_epi32(middle, short))

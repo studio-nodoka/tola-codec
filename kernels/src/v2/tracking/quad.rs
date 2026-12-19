@@ -216,60 +216,91 @@ fn wide<const ORDER: usize>(
 
 #[cfg(tola_archive)]
 #[target_feature(enable = "avx2,avx512f,avx512dq,avx512cd")]
-pub(super) fn restore_ar(lanes: &mut Lanes<'_>) -> Result<()> {
-    assert!(
-        lanes
-            .iter()
-            .all(|lane| lane.len() == lanes[0].len() && lane.len().is_multiple_of(16))
-    );
-    let zero = _mm512_setzero_si512();
+pub(super) fn restore_ar(lanes: &mut Lanes<'_>, mut taps: &[u8]) -> Result<()> {
+    use local_stereo::G;
+    const GROUPS: usize = fold::RUN / G;
+    const {
+        assert!(predict::MAX_INPUT <= 1 << 20);
+        assert!(fold::RUN % G == 0 && G % 16 == 0 && GROUPS % 2 == 0);
+    }
+    assert!(lanes.iter().all(|lane| lane.len() == fold::RUN));
+    // The bitmap is in channel order. Expand it once so each group can
+    // visit the four independent runs in parallel.
+    let mask = super::take(&mut taps, 4 * GROUPS / 8)?;
+    let mut coeff = [[0; 3]; 4 * GROUPS];
+    for (i, c) in coeff.iter_mut().enumerate() {
+        if mask[i / 8] & (1 << (i % 8)) != 0 {
+            *c = super::take(&mut taps, 3)?
+                .first_chunk::<3>()
+                .unwrap()
+                .map(|x| x as i8);
+        }
+    }
+
     // One lane per channel. Update all three moments only after the
     // 16 innovations sharing a coefficient pair have been reconstructed.
+    let zero = _mm512_setzero_si512();
     let mut moments = [_mm512_set1_epi64(1024), zero, zero];
     let mut last = zero;
     let mut prev = zero;
-    for start in (0..lanes[0].len()).step_by(16) {
-        // SAFETY: coefficients8 uses the same ISA. Each row is exactly
-        // eight i64s and the casts keep the channel order.
-        let (a, b) = unsafe { predict::ar::coefficients8(std::mem::transmute(moments)) };
-        let (a, b) = unsafe {
-            (
-                std::mem::transmute::<_, __m512i>(a),
-                std::mem::transmute::<_, __m512i>(b),
-            )
-        };
-        let mut sums = [zero; 3];
-        let mut peak = zero;
-        for offset in [start, start + 8] {
-            // SAFETY: all lanes contain the same whole number of groups
-            // of 16 samples. This load and the store cover one half group.
-            let mut m = transpose(std::array::from_fn(|i| unsafe {
-                _mm256_loadu_si256(lanes[i].as_ptr().add(offset).cast())
-            }));
-            for e in &mut m {
-                let bias = _mm512_add_epi64(
-                    _mm512_slli_epi64::<12>(_mm512_cvtepi32_epi64(*e)),
-                    _mm512_set1_epi64(2048),
-                );
-                let lag = _mm512_add_epi64(bias, _mm512_mul_epi32(b, prev));
-                let x = _mm512_srai_epi64::<12>(_mm512_add_epi64(_mm512_mul_epi32(a, last), lag));
-                peak = _mm512_max_epu64(peak, _mm512_abs_epi64(x));
-                for (s, q) in sums.iter_mut().zip([x, last, prev]) {
-                    *s = _mm512_add_epi64(*s, _mm512_mul_epi32(x, q));
+    for g in 0..GROUPS {
+        for start in (g * G..(g + 1) * G).step_by(16) {
+            // SAFETY: coefficients8 uses the same ISA. Each row is exactly
+            // eight i64s and the casts keep the channel order.
+            let (a, b) = unsafe { predict::ar::coefficients8(std::mem::transmute(moments)) };
+            let (a, b) = unsafe {
+                (
+                    std::mem::transmute::<_, __m512i>(a),
+                    std::mem::transmute::<_, __m512i>(b),
+                )
+            };
+            let mut sums = [zero; 3];
+            let mut peak = zero;
+            for offset in [start, start + 8] {
+                // SAFETY: all lanes contain the same whole number of groups
+                // of 16 samples. This load and the store cover one half group.
+                let mut m = transpose(std::array::from_fn(|i| unsafe {
+                    _mm256_loadu_si256(lanes[i].as_ptr().add(offset).cast())
+                }));
+                for e in &mut m {
+                    let bias = _mm512_add_epi64(
+                        _mm512_slli_epi64::<12>(_mm512_cvtepi32_epi64(*e)),
+                        _mm512_set1_epi64(2048),
+                    );
+                    let lag = _mm512_add_epi64(bias, _mm512_mul_epi32(b, prev));
+                    let x =
+                        _mm512_srai_epi64::<12>(_mm512_add_epi64(_mm512_mul_epi32(a, last), lag));
+                    peak = _mm512_max_epu64(peak, _mm512_abs_epi64(x));
+                    for (s, q) in sums.iter_mut().zip([x, last, prev]) {
+                        *s = _mm512_add_epi64(*s, _mm512_mul_epi32(x, q));
+                    }
+                    *e = _mm512_cvtepi64_epi32(x);
+                    prev = last;
+                    last = x;
                 }
-                *e = _mm512_cvtepi64_epi32(x);
-                prev = last;
-                last = x;
+                for (dst, row) in lanes.iter_mut().zip(transpose(m)) {
+                    unsafe { _mm256_storeu_si256(dst.as_mut_ptr().add(offset).cast(), row) }
+                }
             }
-            for (dst, row) in lanes.iter_mut().zip(transpose(m)) {
-                unsafe { _mm256_storeu_si256(dst.as_mut_ptr().add(offset).cast(), row) }
+            if _mm512_cmpgt_epu64_mask(peak, _mm512_set1_epi64(predict::MAX_INPUT as i64)) != 0 {
+                return Err("tracking autoregression input out of range");
+            }
+            for (m, s) in moments.iter_mut().zip(sums) {
+                *m = _mm512_add_epi64(_mm512_sub_epi64(*m, _mm512_srai_epi64::<4>(*m)), s);
             }
         }
-        if _mm512_cmpgt_epu64_mask(peak, _mm512_set1_epi64(predict::MAX_INPUT as i64)) != 0 {
-            return Err("tracking autoregression input out of range");
-        }
-        for (m, s) in moments.iter_mut().zip(sums) {
-            *m = _mm512_add_epi64(_mm512_sub_epi64(*m, _mm512_srai_epi64::<4>(*m)), s);
+        // Apply each local correction while its two runs are hot. Autoregression
+        // continues from last and prev, never from the corrected side channel.
+        let (a, b) = lanes.split_at_mut(4);
+        for j in 0..4 {
+            let c = coeff[j * GROUPS + g];
+            if c == [0; 3] {
+                continue;
+            }
+            let x = &a[j][g * G..(g + 1) * G];
+            let y = &mut b[j][g * G..(g + 1) * G];
+            // The peak check above guarantees bounded anchor arithmetic.
+            local_stereo::process_bounded::<true>(x, y, c);
         }
     }
     Ok(())

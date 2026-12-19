@@ -82,17 +82,17 @@ pub(super) fn seed(samples: &mut [i32], taps: usize) -> Result<()> {
 }
 
 #[cfg(tola_archive)]
-pub(super) fn restore_ar(x: &mut [i32], y: &mut [i32]) -> Result<()> {
+pub(super) fn restore_ar(x: &mut [i32], y: &mut [i32], taps: &[u8]) -> Result<()> {
     #[cfg(target_arch = "x86_64")]
     if quad::available() {
         // SAFETY: the packet parser requires two full channels. Each run
         // consists of 2,048 complete groups. available checks the SIMD ISA.
-        return unsafe { quad::restore_ar(&mut lanes(x, y)) };
+        return unsafe { quad::restore_ar(&mut lanes(x, y), taps) };
     }
     for run in x.chunks_exact_mut(RUN).chain(y.chunks_exact_mut(RUN)) {
         predict::Autoregressive::new().apply::<true>(run)?;
     }
-    Ok(())
+    local_stereo::restore(x, y, taps)
 }
 
 #[cfg(tola_archive)]
