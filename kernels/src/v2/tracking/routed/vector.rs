@@ -451,6 +451,18 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
 macro_rules! run_stereo_tiles {
     ($filter:ident,$left:ident,$right:ident,$decode:ident,$wide:literal,$step:expr) => {{
         let mut predict_long = $step;
+        // Keep the two long and two short adjustments together between
+        // samples. Only store them back when this call completes.
+        let mut feedback = _mm_setr_epi16(
+            $filter.long_adjust[0],
+            $filter.long_adjust[1],
+            $filter.short_adjust[0],
+            $filter.short_adjust[1],
+            0,
+            0,
+            0,
+            0,
+        );
         // Seed the latest sample of each long history. Only the wide
         // Extended Stereo decoder consumes these two lanes.
         let mut last = _mm_setr_epi16(
@@ -505,7 +517,7 @@ macro_rules! run_stereo_tiles {
                 for (j, (left, right)) in left.iter_mut().zip(right).enumerate() {
                     let prev = group * GROUP + j;
                     let pos = prev + 1;
-                    let long = predict_long($filter, prev, pos, last);
+                    let long = predict_long($filter, feedback, prev, pos, last);
                     let short = if LONG == SPAN && $wide {
                         // SAFETY: only the wide instantiation sets $wide. Its
                         // target features cover this stereo register operation.
@@ -519,12 +531,17 @@ macro_rules! run_stereo_tiles {
                                 |lo, hi| _mm512_inserti64x4::<1>(_mm512_castsi256_si512(lo), hi);
                             let split =
                                 |x| [_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64::<1>(x)];
-                            let step = $filter.short_adjust.map(|v| _mm256_set1_epi16(v << 6));
-                            let now = join(short_weights[0], short_weights[1]);
-                            let next = _mm512_add_epi16(
-                                now,
-                                _mm512_mulhrs_epi16(w.gradients, join(step[0], step[1])),
+                            // Lanes 2 and 3 supply the short step for each channel.
+                            let step = _mm_slli_epi16::<6>(feedback);
+                            let index = _mm512_inserti64x4::<1>(
+                                _mm512_castsi256_si512(_mm256_set1_epi16(2)),
+                                _mm256_set1_epi16(3),
                             );
+                            let step =
+                                _mm512_permutexvar_epi16(index, _mm512_castsi128_si512(step));
+                            let now = join(short_weights[0], short_weights[1]);
+                            let next =
+                                _mm512_add_epi16(now, _mm512_mulhrs_epi16(w.gradients, step));
                             short_weights = split(next);
                             split(_mm512_madd_epi16(next, w.samples))
                         }
@@ -546,7 +563,12 @@ macro_rules! run_stereo_tiles {
                                     )
                                 }
                             };
-                            let step = _mm256_set1_epi16($filter.short_adjust[ch] << 6);
+                            let error = if ch == 0 {
+                                _mm_extract_epi16::<2>(feedback)
+                            } else {
+                                _mm_extract_epi16::<3>(feedback)
+                            };
+                            let step = _mm256_set1_epi16((error as i16) << 6);
                             let weight = &mut short_weights[ch];
                             *weight = _mm256_add_epi16(*weight, _mm256_mulhrs_epi16(g, step));
                             _mm256_madd_epi16(*weight, x)
@@ -555,20 +577,31 @@ macro_rules! run_stereo_tiles {
                     let halves = |v| {
                         _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v))
                     };
-                    let long = _mm_hadd_epi32(halves(long[0]), halves(long[1]));
-                    let short = _mm_hadd_epi32(halves(short[0]), halves(short[1]));
+                    // Combine the two halves of each channel before the last horizontal
+                    // sum. All additions wrap at 32 bits. Keep the per-tap rounding intact.
+                    let sums2 =
+                        |a, b| _mm_add_epi32(_mm_unpacklo_epi64(a, b), _mm_unpackhi_epi64(a, b));
+                    let long = sums2(halves(long[0]), halves(long[1]));
+                    let short = sums2(halves(short[0]), halves(short[1]));
                     let sums = _mm_hadd_epi32(long, short);
-                    let primary = _mm_unpacklo_epi64(sums, sums);
+                    let primary = sums;
                     let fine = _mm_unpackhi_epi64(sums, sums);
                     let rounded = |v| _mm_srai_epi32::<14>(_mm_add_epi32(v, _mm_set1_epi32(8192)));
                     let long = rounded(primary);
-                    let center = _mm_add_epi32(primary, _mm_slli_epi32::<2>(fine));
+                    // Round both estimates at once. Low lanes use the full correction
+                    // and high lanes use half of it for long-filter adaptation.
+                    let estimates = _mm_add_epi32(
+                        _mm_unpacklo_epi64(primary, primary),
+                        _mm_unpacklo_epi64(_mm_slli_epi32::<2>(fine), _mm_slli_epi32::<1>(fine)),
+                    );
+                    let estimates = rounded(estimates);
                     let short = if LONG == SPAN {
-                        _mm_sub_epi32(rounded(center), long)
+                        _mm_sub_epi32(estimates, long)
                     } else {
                         _mm_srai_epi32::<12>(_mm_add_epi32(fine, _mm_set1_epi32(2048)))
                     };
-                    let value = _mm_setr_epi32(*left, *right, *left, *right);
+                    // Only the low pair contributes to the output and feedback.
+                    let value = _mm_setr_epi32(*left, *right, 0, 0);
                     let (input, middle, error) = if $decode {
                         max_residual = _mm_max_epu32(max_residual, _mm_abs_epi32(value));
                         let middle = _mm_add_epi32(value, short);
@@ -579,10 +612,7 @@ macro_rules! run_stereo_tiles {
                     };
                     let samples = _mm_unpacklo_epi64(input, middle);
                     let echo = if LONG == SPAN {
-                        _mm_sub_epi32(
-                            input,
-                            rounded(_mm_sub_epi32(center, _mm_slli_epi32::<1>(fine))),
-                        )
+                        _mm_sub_epi32(input, _mm_unpackhi_epi64(estimates, estimates))
                     } else {
                         middle
                     };
@@ -612,45 +642,52 @@ macro_rules! run_stereo_tiles {
                     } else {
                         samples
                     };
-                    // The two normalizations share per-channel scales and caps.
-                    // Place history and adaptation in opposite halves of one vector.
-                    let (direction, adjustment) = if LONG == SPAN {
+                    // Compute the next adjustment independently of the history.
+                    // The short and long predictions only need its four low words.
+                    let packed_directions = if LONG == SPAN {
                         // For quiet axes, multiply the sample by 64 and divide the
                         // Q15 factor by 64. Both fit signed words after saturation.
-                        let both = _mm256_set_m128i(errors, state);
                         let shift = _mm_and_si128(
                             _mm_cmpgt_epi32(scales, _mm_set1_epi32(65535)),
                             _mm_set1_epi32(6),
                         );
-                        let aligned = _mm256_sllv_epi32(both, _mm256_broadcastsi128_si256(shift));
-                        let packed = _mm_packs_epi32(
-                            _mm256_castsi256_si128(aligned),
-                            _mm256_extracti128_si256::<1>(aligned),
-                        );
                         let factor = _mm_srlv_epi32(_mm_srli_epi32::<1>(scales), shift);
                         let step = _mm_packs_epi32(factor, factor);
-                        let q = _mm_mulhrs_epi16(packed, step);
-                        let limit = _mm_setr_epi16(96, 96, 96, 96, 80, 80, 80, 80);
-                        let q = _mm_min_epi16(
-                            limit,
-                            _mm_max_epi16(_mm_sub_epi16(_mm_setzero_si128(), limit), q),
-                        );
-                        (
-                            _mm_cvtepi16_epi32(q),
-                            _mm_cvtepi16_epi32(_mm_srli_si128::<8>(q)),
-                        )
+                        let quantize = |v, limit: i16| {
+                            let aligned = _mm_sllv_epi32(v, shift);
+                            let packed = _mm_packs_epi32(aligned, aligned);
+                            let q = _mm_mulhrs_epi16(packed, step);
+                            _mm_max_epi16(
+                                _mm_set1_epi16(-limit),
+                                _mm_min_epi16(_mm_set1_epi16(limit), q),
+                            )
+                        };
+                        feedback = quantize(errors, 80);
+                        quantize(state, 96)
                     } else {
-                        (normalize(state, 96), normalize(errors, 80))
+                        let adjustment = normalize(errors, 80);
+                        feedback = _mm_packs_epi32(adjustment, adjustment);
+                        _mm_packs_epi32(normalize(state, 96), _mm_setzero_si128())
                     };
-                    let history = _mm_packs_epi32(state, direction);
-                    last = history;
+                    let history =
+                        _mm_unpacklo_epi64(_mm_packs_epi32(state, state), packed_directions);
+                    // The next sample can advance before its gradient is ready.
+                    last = if $decode && $wide && LONG == SPAN {
+                        _mm_packs_epi32(state, state)
+                    } else {
+                        history
+                    };
                     $filter.input[0].0[pos + LONG] = _mm_extract_epi16::<0>(history) as i16;
                     $filter.input[1].0[pos + LONG] = _mm_extract_epi16::<1>(history) as i16;
                     $filter.gradient[0].0[pos + LONG] = _mm_extract_epi16::<4>(history) as i16;
                     $filter.gradient[1].0[pos + LONG] = _mm_extract_epi16::<5>(history) as i16;
                     if let Some(w) = &mut window {
                         // SAFETY: a window exists only in vector().
-                        unsafe { w.push(history) };
+                        unsafe {
+                            w.push(if $decode { last } else { history });
+                            // push consumes the previous gradient. Save this one for the next step.
+                            w.pending = history;
+                        };
                     } else {
                         $filter.middle[0].0[pos + SHORT] = _mm_extract_epi16::<2>(history) as i16;
                         $filter.middle[1].0[pos + SHORT] = _mm_extract_epi16::<3>(history) as i16;
@@ -659,14 +696,6 @@ macro_rules! run_stereo_tiles {
                         $filter.middle_gradient[1].0[pos + SHORT] =
                             _mm_extract_epi16::<7>(history) as i16;
                     }
-                    $filter.long_adjust = [
-                        _mm_extract_epi32::<0>(adjustment) as i16,
-                        _mm_extract_epi32::<1>(adjustment) as i16,
-                    ];
-                    $filter.short_adjust = [
-                        _mm_extract_epi32::<2>(adjustment) as i16,
-                        _mm_extract_epi32::<3>(adjustment) as i16,
-                    ];
                     let out = if $decode { input } else { error };
                     *left = _mm_extract_epi32::<0>(out);
                     *right = _mm_extract_epi32::<1>(out);
@@ -695,6 +724,14 @@ macro_rules! run_stereo_tiles {
             }
             $filter.advance(count);
         }
+        $filter.long_adjust = [
+            _mm_extract_epi16::<0>(feedback) as i16,
+            _mm_extract_epi16::<1>(feedback) as i16,
+        ];
+        $filter.short_adjust = [
+            _mm_extract_epi16::<2>(feedback) as i16,
+            _mm_extract_epi16::<3>(feedback) as i16,
+        ];
         if let Some(w) = window {
             // SAFETY: a window exists only in vector().
             unsafe { w.store(&mut $filter.middle, &mut $filter.middle_gradient) };
@@ -731,12 +768,15 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                 };
             }
         }
-        let mut first = self.first_error;
+        let mut first = _mm_setr_epi16(self.first_error[0], self.first_error[1], 0, 0, 0, 0, 0, 0);
         // SAFETY: both arrays consist of the same 32 contiguous i32 bit patterns.
         let mut anchor =
             unsafe { std::mem::transmute::<[[i32; 16]; 2], [__m512i; 2]>(self.anchor) };
         let mut pending = [_mm512_setzero_si512(); 2];
-        let mut pulse = Pulse::default();
+        // Interior rows compare the preceding odd step against the current
+        // even one. The routed row compares both steps of the current pair.
+        // Adjustments are clamped to +/-80, so signed absolute values fit.
+        let mut even = _mm_setzero_si128();
         // Start one sample behind the first prediction. Sliding in the
         // previous sample keeps the newest row available without reloading
         // 64 bytes across a fresh two-byte store. It survives tile advances.
@@ -759,21 +799,37 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
             right,
             DECODE,
             true,
-            |filter: &Self, prev: usize, pos: usize, last: __m128i| {
+            |filter: &Self, adj: __m128i, prev: usize, pos: usize, last: __m128i| {
+                let feedback = [
+                    _mm_extract_epi16::<0>(adj) as i16,
+                    _mm_extract_epi16::<1>(adj) as i16,
+                ];
                 if LONG == SPAN {
-                    pulse.observe(prev, filter.long_adjust);
                     if DECODE {
                         recent[0] = slide(recent[0], last, 32);
                         recent[1] = slide(recent[1], last, 33);
                     }
                     let mut out = [_mm512_setzero_si512(); 2];
                     if prev & 1 == 0 {
+                        even = adj;
+                        // A tie always uses the most recent error.
+                        let older = _mm_cmpgt_epi16(_mm_abs_epi16(first), _mm_abs_epi16(adj));
+                        let pick = _mm_blendv_epi8(adj, first, older);
+                        let scaled = _mm_mullo_epi16(pick, _mm_set1_epi16(GAIN));
+                        let joint = _mm_mullo_epi16(_mm_add_epi16(first, adj), _mm_set1_epi16(24));
+                        let mask = _mm_movemask_epi8(older);
                         for ch in 0..2 {
-                            let e = filter.long_adjust[ch];
-                            let earlier = first[ch].unsigned_abs() > e.unsigned_abs();
-                            let scale =
-                                _mm512_set1_epi16(GAIN * if earlier { first[ch] } else { e });
-                            let joined = _mm512_set1_epi16(24 * (first[ch] + e));
+                            // A comparison contributes two adjacent mask bits per i16.
+                            let earlier = mask & (1 << (ch * 2)) != 0;
+                            let splat = |r| {
+                                _mm512_broadcastw_epi16(if ch == 0 {
+                                    r
+                                } else {
+                                    _mm_srli_si128::<2>(r)
+                                })
+                            };
+                            let scale = splat(scaled);
+                            let joined = splat(joint);
                             let mut base = _mm512_setzero_si512();
                             let mut now = base;
                             let mut later = base;
@@ -824,7 +880,7 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                             pending[ch] = _mm512_add_epi32(anchor[ch], later);
                         }
                     } else {
-                        first = filter.long_adjust;
+                        first = adj;
                         out = pending;
                     }
                     // The routed row and the two nearest rows may depend on fresh input.
@@ -852,9 +908,20 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                                 out[ch] = _mm512_dpwssd_epi32(out[ch], *w, samples);
                                 if i != 0 || prev & 1 == 1 {
                                     let (at, adjustment) = if i == 0 {
-                                        (pulse.step[ch], pulse.error[ch] * GAIN)
+                                        let win = _mm_cmpgt_epi16(
+                                            _mm_abs_epi16(even),
+                                            _mm_abs_epi16(adj),
+                                        );
+                                        let pick = _mm_blendv_epi8(adj, even, win);
+                                        let off = (_mm_movemask_epi8(win) >> (2 * ch)) & 1;
+                                        let e = if ch == 0 {
+                                            _mm_extract_epi16::<0>(pick)
+                                        } else {
+                                            _mm_extract_epi16::<1>(pick)
+                                        };
+                                        (prev - off as usize, e as i16 * GAIN)
                                     } else {
-                                        (prev, filter.long_adjust[ch] * FAST_GAIN)
+                                        (prev, feedback[ch] * FAST_GAIN)
                                     };
                                     let g = filter.gradient[src].0.as_ptr().add(at + start);
                                     *w = _mm512_add_epi16(
@@ -875,7 +942,7 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                         )
                     });
                 }
-                let long_step = filter.long_adjust.map(|v| _mm512_set1_epi16(v << 6));
+                let long_step = feedback.map(|v| _mm512_set1_epi16(v << 6));
                 let mut long = [_mm512_setzero_si512(); 2];
                 for (i, pair) in weights.iter_mut().enumerate() {
                     for (ch, w) in pair.iter_mut().enumerate() {
@@ -926,7 +993,10 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                 }
             }
         }
-        self.first_error = first;
+        self.first_error = [
+            _mm_extract_epi16::<0>(first) as i16,
+            _mm_extract_epi16::<1>(first) as i16,
+        ];
         // SAFETY: inverse of the bitwise load above. All lanes are initialized.
         self.anchor = unsafe { std::mem::transmute::<[__m512i; 2], [[i32; 16]; 2]>(anchor) };
         Ok(())
@@ -965,11 +1035,15 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
             right,
             DECODE,
             false,
-            |filter: &Self, prev: usize, pos: usize, _: __m128i| {
+            |filter: &Self, adj: __m128i, prev: usize, pos: usize, _: __m128i| {
+                let feedback = [
+                    _mm_extract_epi16::<0>(adj) as i16,
+                    _mm_extract_epi16::<1>(adj) as i16,
+                ];
                 if LONG == SPAN {
-                    pulse.observe(prev, filter.long_adjust);
+                    pulse.observe(prev, feedback);
                     if prev & 1 == 1 {
-                        first = filter.long_adjust;
+                        first = feedback;
                     } else {
                         for lane in anchor.iter_mut().flatten() {
                             *lane = _mm256_srai_epi32::<2>(*lane);
@@ -977,7 +1051,7 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                     }
                 }
                 let steps = [48, 64, if LONG == SPAN { FAST_GAIN } else { 128 }]
-                    .map(|gain| filter.long_adjust.map(|v| _mm256_set1_epi16(v * gain)));
+                    .map(|gain| feedback.map(|v| _mm256_set1_epi16(v * gain)));
                 let mut long = [_mm256_setzero_si256(); 2];
                 for (i, pair) in weights.iter_mut().enumerate() {
                     for (ch, w) in pair.iter_mut().enumerate() {
@@ -1007,7 +1081,7 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                         if LONG == SPAN && (CROSS..LONG - 64).contains(&k) {
                             let shared = k < (ROWS + 1) * CROSS;
                             if prev & 1 == 0 {
-                                let e = filter.long_adjust[ch];
+                                let e = feedback[ch];
                                 let earlier = first[ch].unsigned_abs() > e.unsigned_abs();
                                 let scale = if shared {
                                     24 * (first[ch] + e)

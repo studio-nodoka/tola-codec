@@ -32,7 +32,12 @@ pub(super) type Standard = Predictor<SPAN, { SPAN + TILE + 1 }, { SPAN / CROSS }
 
 const SHORT: usize = 16;
 const CROSS: usize = 32;
+#[cfg(not(tola_archive))]
 const TILE: usize = 128;
+// Advance the longer Archive histories less often. The predictor still
+// updates on the same two-sample pairs and 16-sample level groups.
+#[cfg(tola_archive)]
+const TILE: usize = 256;
 const GROUP: usize = 16;
 
 // The scalar and vector kernels use identical rounding, signed i16 weight
