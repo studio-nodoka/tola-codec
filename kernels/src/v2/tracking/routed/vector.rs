@@ -451,6 +451,18 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
 macro_rules! run_stereo_tiles {
     ($filter:ident,$left:ident,$right:ident,$decode:ident,$wide:literal,$step:expr) => {{
         let mut predict_long = $step;
+        // Seed the latest sample of each long history. Only the wide
+        // Extended Stereo decoder consumes these two lanes.
+        let mut last = _mm_setr_epi16(
+            $filter.input[0].0[LONG],
+            $filter.input[1].0[LONG],
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
         let mut short_weights = [_mm256_setzero_si256(); 2];
         for (ch, w) in short_weights.iter_mut().enumerate() {
             *w = unsafe { _mm256_loadu_si256($filter.short_weights[ch].as_ptr().cast()) };
@@ -493,7 +505,7 @@ macro_rules! run_stereo_tiles {
                 for (j, (left, right)) in left.iter_mut().zip(right).enumerate() {
                     let prev = group * GROUP + j;
                     let pos = prev + 1;
-                    let long = predict_long($filter, prev, pos);
+                    let long = predict_long($filter, prev, pos, last);
                     let short = if LONG == SPAN && $wide {
                         // SAFETY: only the wide instantiation sets $wide. Its
                         // target features cover this stereo register operation.
@@ -631,6 +643,7 @@ macro_rules! run_stereo_tiles {
                         (normalize(state, 96), normalize(errors, 80))
                     };
                     let history = _mm_packs_epi32(state, direction);
+                    last = history;
                     $filter.input[0].0[pos + LONG] = _mm_extract_epi16::<0>(history) as i16;
                     $filter.input[1].0[pos + LONG] = _mm_extract_epi16::<1>(history) as i16;
                     $filter.gradient[0].0[pos + LONG] = _mm_extract_epi16::<4>(history) as i16;
@@ -724,15 +737,35 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
             unsafe { std::mem::transmute::<[[i32; 16]; 2], [__m512i; 2]>(self.anchor) };
         let mut pending = [_mm512_setzero_si512(); 2];
         let mut pulse = Pulse::default();
+        // Start one sample behind the first prediction. Sliding in the
+        // previous sample keeps the newest row available without reloading
+        // 64 bytes across a fresh two-byte store. It survives tile advances.
+        let mut recent = self.input.each_ref().map(|x| {
+            let row = &x.0[LONG - CROSS..LONG];
+            // SAFETY: CROSS is exactly 32 adjacent i16 samples.
+            unsafe { _mm512_loadu_si512(row.as_ptr().cast()) }
+        });
+        let slide = |old, data, end| {
+            #[rustfmt::skip]
+            let order = _mm512_set_epi16(
+                end, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17,
+                16,  15, 14, 13, 12, 11, 10,  9,  8,  7,  6,  5,  4,  3,  2,  1,
+            );
+            _mm512_permutex2var_epi16(old, order, _mm512_castsi128_si512(data))
+        };
         run_stereo_tiles!(
             self,
             left,
             right,
             DECODE,
             true,
-            |filter: &Self, prev: usize, pos: usize| {
+            |filter: &Self, prev: usize, pos: usize, last: __m128i| {
                 if LONG == SPAN {
                     pulse.observe(prev, filter.long_adjust);
+                    if DECODE {
+                        recent[0] = slide(recent[0], last, 32);
+                        recent[1] = slide(recent[1], last, 33);
+                    }
                     let mut out = [_mm512_setzero_si512(); 2];
                     if prev & 1 == 0 {
                         for ch in 0..2 {
@@ -807,8 +840,16 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
                             // step never exceeds prev and pos is at most TILE.
                             unsafe {
                                 let x = filter.input[src].0.as_ptr().add(pos + start);
-                                out[ch] =
-                                    _mm512_dpwssd_epi32(out[ch], *w, _mm512_loadu_si512(x.cast()));
+                                // The routed row can request the peer's newest
+                                // samples too. A same-channel route starts at 0.
+                                let samples = if DECODE && i == VECTORS - 1 {
+                                    recent[ch]
+                                } else if DECODE && i == 0 && start == LONG - CROSS {
+                                    recent[1 - ch]
+                                } else {
+                                    _mm512_loadu_si512(x.cast())
+                                };
+                                out[ch] = _mm512_dpwssd_epi32(out[ch], *w, samples);
                                 if i != 0 || prev & 1 == 1 {
                                     let (at, adjustment) = if i == 0 {
                                         (pulse.step[ch], pulse.error[ch] * GAIN)
@@ -924,7 +965,7 @@ impl<const LONG: usize, const HISTORY: usize, const VECTORS: usize, const TARGET
             right,
             DECODE,
             false,
-            |filter: &Self, prev: usize, pos: usize| {
+            |filter: &Self, prev: usize, pos: usize, _: __m128i| {
                 if LONG == SPAN {
                     pulse.observe(prev, filter.long_adjust);
                     if prev & 1 == 1 {
