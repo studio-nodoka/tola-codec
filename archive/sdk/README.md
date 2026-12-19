@@ -1,6 +1,6 @@
 # TOLA SDK for C
 
-Use SDK 0.8.0 to convert a file, play part of a track or record a live stream.
+Use SDK 0.8.1 to convert a file, play part of a track or record a live stream.
 For C++, Python, Swift or Kotlin, start with the [language examples](BINDINGS.md).
 
 ## Get the library

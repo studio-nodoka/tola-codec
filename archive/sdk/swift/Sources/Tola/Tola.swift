@@ -39,6 +39,8 @@ public enum Preset {
 }
 
 public enum Tola {
+    public static let sdkVersion = TOLA_SDK_VERSION
+
     private static func validate(_ paths: String...) throws {
         guard tola_abi_version() == TOLA_ABI_VERSION else {
             throw TolaError(description: "Incompatible TOLA ABI")

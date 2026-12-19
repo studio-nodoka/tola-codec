@@ -1,6 +1,6 @@
 [package]
 name = "tola"
-version = "1.2.0"
+version = "1.2.1"
 default-run = "tola"
 edition = "2024"
 license = "MIT"
@@ -21,7 +21,7 @@ md5 = "0.8"
 ebur128 = "0.1.10"
 crc32fast = "1.5"
 adaptive_stereo_predictor = { package = "tola-kernel-file", path = "kernels/file" }
-archive_predictor = { package = "tola-kernel-archive", path = "kernels/archive" }
+archive_predictor = { package = "tola-kernel-archive", version = "=1.2.0", path = "kernels/archive" }
 live_kernel = { package = "tola-kernel-live", path = "kernels/live" }
 blake3 = "1"
 

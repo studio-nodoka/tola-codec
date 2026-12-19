@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "tola"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "tola-kernel-archive"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "crc32fast",
  "zstd-sys",

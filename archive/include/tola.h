@@ -6,6 +6,8 @@
 extern "C" {
 #endif
 
+#define TOLA_SDK_VERSION "0.8.1"
+
 /* ABI generation for this SDK. */
 #define TOLA_ABI_VERSION 3u
 uint32_t tola_abi_version(void);

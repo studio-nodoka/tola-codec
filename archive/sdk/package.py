@@ -37,6 +37,10 @@ def main():
     )
     package = next(p for p in metadata["packages"] if p["name"] == "tola-archive")
     version = package["version"]
+    if f'#define TOLA_SDK_VERSION "{version}"' not in (
+        ARCHIVE / "include/tola.h"
+    ).read_text(encoding="utf-8").splitlines():
+        parser.error(f"tola.h must match native SDK version {version}")
     for binding in ("python/pyproject.toml", "kotlin/build.gradle.kts"):
         if f'version = "{version}"' not in (HERE / binding).read_text(encoding="utf-8").splitlines():
             parser.error(f"{binding} must match native SDK version {version}")

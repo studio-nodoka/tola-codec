@@ -1,6 +1,6 @@
 # TOLA language bindings
 
-Extract the [native SDK](README.md) for your system. All four examples use its 0.8.0 library.
+Extract the [native SDK](README.md) for your system. All four examples use its 0.8.1 library.
 Each example converts `song.wav` with Standard, reads up to one second of audio from the start,
 then restores the whole source file. Use a fresh folder for each example.
 

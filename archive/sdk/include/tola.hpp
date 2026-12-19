@@ -9,6 +9,8 @@
 #include <vector>
 
 namespace tola {
+constexpr const char* sdk_version = TOLA_SDK_VERSION;
+
 inline void check(int32_t status) {
     if (status != 0) throw std::runtime_error(tola_last_error());
 }

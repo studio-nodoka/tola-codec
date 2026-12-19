@@ -113,7 +113,8 @@ Results vary with the recording, CPU and storage. See [how we measured and the L
 
 ## Add TOLA to an application
 
-TOLA 1.2.0 and SDK 0.8.0 include Adaptive DSD.
+TOLA 1.2.0 includes Adaptive DSD and faster Archive decoding on supported x86-64 processors.
+The command-line tool is version 1.2.1 and the SDK is version 0.8.1.
 The library chooses optimized routines automatically on supported processors.
 
 - Read the [.tola container specification](docs/TOLA-v1.md) for the file layout, metadata, seeking and a complete sample file.
