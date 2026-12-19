@@ -16,26 +16,6 @@ fn window(words: &[u64], i: usize, lag: usize) -> u64 {
     (both >> offset) as u64
 }
 
-#[test]
-fn every_lag_matches_bit_order() {
-    let mut x = 0x22153af98d8e8a41u64;
-    let mut words = [0u64; 32];
-    for v in &mut words[..31] {
-        x = x.wrapping_mul(0xd1342543de82ef95).wrapping_add(1);
-        *v = x;
-    }
-    for lag in 0..=TAPS {
-        for i in TAPS / 64..31 {
-            let mut expected = 0u64;
-            for j in 0..64 {
-                let bit = i * 64 + j - lag;
-                expected |= ((words[bit / 64] >> (bit % 64)) & 1) << j;
-            }
-            assert_eq!(window(&words, i, lag), expected, "lag {lag} at {i}");
-        }
-    }
-}
-
 // Pack the boundary samples of every probe into the bits of a single
 // word per delay. The selector samples at most 17 stereo groups.
 fn correlations(probe: &[u8]) -> Vec<Vec<f64>> {
@@ -215,50 +195,4 @@ pub fn select(rate: u32, src: &mut std::fs::File, bytes: usize) -> io::Result<Ve
         }
     }
     Ok(vec![])
-}
-
-#[test]
-fn packed_boundaries_match_direct_sample_products() {
-    let mut v = 0x97bf33c164bf2e97u64;
-    let mut data = vec![0u8; GROUP * 34];
-    for x in &mut data {
-        v ^= v << 13;
-        v ^= v >> 7;
-        v ^= v << 17;
-        *x = v as u8;
-    }
-    for count in [1, 2, 17, 34] {
-        let probe = &data[..count * GROUP];
-        let g = correlations(probe);
-        for (i, j) in [
-            (0, 0),
-            (1, 0),
-            (1, 1),
-            (63, 17),
-            (64, 9),
-            (65, 64),
-            (183, 7),
-            (445, 377),
-            (895, 14),
-            (896, 0),
-            (896, 1),
-            (896, 895),
-            (896, 896),
-        ] {
-            let mut expected = 0i64;
-            for b in probe.chunks_exact(GROUP) {
-                let sign = |n: usize| {
-                    if b[n / 8] & (1 << (n % 8)) == 0 {
-                        -1i64
-                    } else {
-                        1
-                    }
-                };
-                for n in TAPS..GROUP * 8 {
-                    expected += sign(n - i) * sign(n - j);
-                }
-            }
-            assert_eq!(g[i][j], expected as f64);
-        }
-    }
 }

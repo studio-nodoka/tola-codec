@@ -107,9 +107,9 @@ In the [multicore comparisons](#features), the lower end of each range is for 5.
 | 5.1 and 7.1 | FLAC -8 | 309.17 | 427.10 | 233.11 | 31.91 | 5.11 |
 | 7.1.4 | TOLA Standard | 66.99 | 1,745.97 | 1,733.82 | 9.76 | 9.36 |
 
-When [decoding eight files at once](docs/performance.md#decoding-eight-files-at-once) with one worker per file, Standard was 54–107% faster than FLAC -0 and 94–99% faster than FLAC -8.
+When decoding eight files at once with one worker per file, Standard was 54–107% faster than FLAC -0 and 94–99% faster than FLAC -8.
 
-Results vary with the recording, CPU and storage. See [how we measured and the Live comparison](docs/performance.md).
+Results vary with the recording, CPU and storage.
 
 ## Add TOLA to an application
 
