@@ -1,6 +1,6 @@
 # TOLA language bindings
 
-Extract the [native SDK](README.md) for your system. All four examples use its 0.8.1 library.
+Extract [TOLA SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1) for your system. Follow the [library setup instructions](README.md#get-the-library) before running the examples.
 Each example converts `song.wav` with Standard, reads up to one second of audio from the start,
 then restores the whole source file. Use a fresh folder for each example.
 

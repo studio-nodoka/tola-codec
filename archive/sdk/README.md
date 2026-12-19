@@ -5,7 +5,10 @@ For C++, Python, Swift or Kotlin, start with the [language examples](BINDINGS.md
 
 ## Get the library
 
-Extract the SDK ZIP for your operating system and CPU. To build it yourself, run
+[Download SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1) and extract the ZIP for Windows x64 or macOS on Apple Silicon. The package includes the native library, headers, bindings and a C example.
+For [backup downloads](../../README.md#downloads), use the SDK row for your platform.
+
+To build it yourself, run
 `python archive/sdk/package.py dist` from the repository root with Python 3 and Rust installed.
 
 Keep the headers, bindings and native library from the same ZIP together. The C interface uses ABI 3.

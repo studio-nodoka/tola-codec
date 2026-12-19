@@ -2,6 +2,8 @@
 
 [Build the CLI](../README.md#convert-a-recording) · [Choose a preset](../README.md#tola-presets) · [Desktop converter](../converter/README.md)
 
+[Download TOLA CLI 1.2.1](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.1) for Windows x64 or macOS on Apple Silicon. The package includes `tola`, `tolaenc`, `toladec` and `tola-archive`. [Backup downloads](../README.md#downloads) are also available.
+
 Use `tola` to convert WAV audio, encode [Adaptive DSD](#adaptive-dsd), extract clips or capture a live stream.
 Use [`tola-archive`](#preserve-the-original-file) if you need to restore the exact source file or store native DSD.
 Choose new names for output files.

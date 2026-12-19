@@ -2,7 +2,9 @@
 
 [TOLA overview](../README.md) · [Command line](../docs/commands.md) · [TOLA container format](../docs/TOLA-v1.md)
 
-Converter 0.9.3 includes TOLA SDK 0.7.2. Open the app to convert files, folders and audio CDs.
+[Download Converter 0.9.5](https://github.com/studio-nodoka/tola-codec/releases/tag/converter-v0.9.5) for Windows x64 or macOS on Apple Silicon. Choose the installer or the portable app. [Backup downloads](../README.md#downloads) are also available.
+
+Converter includes TOLA 1.2.0 and [SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1). Open the app to convert files, folders and audio CDs.
 Everything you need for WAV, FLAC and Apple Lossless is built in.
 
 ## Convert files
