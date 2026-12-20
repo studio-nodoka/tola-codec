@@ -115,7 +115,7 @@ The [C SDK](../archive/sdk/README.md#live-audio) exposes the same three steps.
 
 ## Player plug-ins
 
-For ready-to-install versions of the AIMP, foobar2000, MusicBrainz Picard and VLC plugins, see the [plugin guide](../plugins/README.md). The packaged VLC plugin includes a third DLL for tag editing. The instructions below build the playback plugin from source.
+For ready-to-install versions of the AIMP, foobar2000, MusicBrainz Picard and VLC plugins, see the [plugin guide](../plugins/README.md). On Apple Silicon, [TOLA for VLC](../plugins/README.md#vlc-on-mac) loads the decoder for one session without modifying VLC.app. The packaged Windows VLC plugin includes a third DLL for tag editing. The instructions below build the Windows playback plugin from source.
 
 ### VLC 3 on Windows x64
 

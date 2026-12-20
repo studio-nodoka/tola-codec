@@ -21,6 +21,8 @@
 
 **[Plugins for Windows x64](plugins/README.md)** · [AIMP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/aimp/aimp_tola-0.1.0-windows-x64.aimppack) · [foobar2000](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/foobar2000/foo_input_tola.fb2k-component) · [MusicBrainz Picard](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/picard/tola-picard-0.1.0.zip) · [VLC](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-windows-x64.zip)
 
+**[Plugins for macOS (Apple Silicon)](plugins/README.md#macos-apple-silicon)** · [foobar2000](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/foobar2000/macos-arm64/foo_input_tola.fb2k-component) · [MusicBrainz Picard](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/picard/tola-picard-0.1.0.zip) · [VLC](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-macos-arm64.dmg)
+
 ## Guides
 
 [Converter guide](converter/README.md) · [Plugin guide](plugins/README.md) · [Performance report](https://studio-nodoka.github.io/tola-codec/) · [TOLA container format](docs/TOLA-v1.md) · [Command line](docs/commands.md) · [Rust](docs/integration.md) · [C](archive/sdk/README.md) · [C++, Python, Swift and Kotlin](archive/sdk/BINDINGS.md)
