@@ -4,7 +4,7 @@
 
 For simple file conversion you can run the [command-line tools](commands.md) and check the exit status.
 Use the SDK when your app needs to play, seek, encode or stream audio directly.
-[SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1) and [CLI 1.2.1](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.1) use the TOLA 1.2.0 codec and write TOLA v1 recordings.
+[SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1) and the TOLA 1.2.2 command-line tools use the TOLA 1.2.0 codec and write TOLA v1 recordings.
 Archive decoding uses the faster path automatically on supported processors. Existing files need no conversion.
 To inspect or edit a header without decoding the audio, use [`tola::container::Header`](TOLA-v1.md#read-or-write-a-header).
 

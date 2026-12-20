@@ -16,6 +16,8 @@ mod index;
 mod library;
 #[path = "tola/library_commands.rs"]
 mod library_commands;
+#[path = "tola/lossywav.rs"]
+mod lossywav;
 #[path = "tola/metadata.rs"]
 mod metadata;
 #[path = "tola/native.rs"]
@@ -85,6 +87,7 @@ fn options(h: &mut Header, call: &Invocation, edit: bool) -> AnyResult<()> {
     for (key, values) in &call.flags {
         match (*key, values.as_slice()) {
             ("--archive" | "--fast" | "--legacy-surround" | "--in-place" | "--verify" | "--batch", []) => {}
+            ("--lossywav", []) | ("--lossywav-quality", [_]) => {}
             ("--blake3", []) => h.strong = true,
             ("--clear-tags", []) => h.tags.fields.clear(),
             ("--cuesheet", [value]) => {
@@ -200,6 +203,7 @@ fn fixed_encode(
     dst: &OsStr,
     call: &Invocation,
     workers: usize,
+    preprocessing: Option<String>,
 ) -> AnyResult<()> {
     let mut file = paths::open_input(src)?;
     let wav = wave::locate_with_layout(&mut file).map_err(|e| format!("cannot read {src:?} as PCM WAV: {e}. For other supported source containers, use 'tola-archive encode'."))?;
@@ -218,6 +222,9 @@ fn fixed_encode(
         frames: Some(u64::from(frames)),
         tags: Metadata::default(),
     };
+    if let Some(tag) = preprocessing {
+        h.tags.add_tag(&tag)?;
+    }
     if let Some((at, n)) = wav.id3 {
         file.seek(SeekFrom::Start(at))?;
         h.tags.replace(*b"ID3 ", blob(&mut file, u64::from(n))?)?;
@@ -482,13 +489,18 @@ fn execute(call: &Invocation) -> AnyResult<()> {
             } else {
                 Profile::File
             };
+            let quality = lossywav::quality(call)?;
             // Finish each file (including verification) before opening the next.
             // The same worker budget and exclusive output rules apply to every pair.
             for [src, dst] in paths.as_chunks::<2>().0 {
                 let result = if call.has("--adaptive-dsd") {
                     encode_dsd(src, dst, call)
+                } else if let Some(quality) = quality {
+                    lossywav::process(src, dst, quality, |wav, tag| {
+                        fixed_encode(profile, wav, dst, call, available(call.threads), Some(tag))
+                    })
                 } else if action == "encode" {
-                    fixed_encode(profile, src, dst, call, available(call.threads))
+                    fixed_encode(profile, src, dst, call, available(call.threads), None)
                 } else {
                     decode_file(src, dst, call.threads)
                 };

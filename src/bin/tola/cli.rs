@@ -1,4 +1,4 @@
-//! Argument parsing and help shared by the two public executables.
+//! Argument parsing and help shared by the command-line tools.
 use crate::AnyResult;
 use std::{env, ffi::OsString, num::NonZeroUsize};
 
@@ -28,18 +28,25 @@ impl Command {
     }
     pub fn usage(&self, tool: &str) -> String {
         let options = if self.2.is_empty() { "" } else { " [OPTIONS]" };
+        if self.name() == tool {
+            return format!("Usage: {tool}{options}{}", &self.0[tool.len()..]);
+        }
         format!(
             "Usage: {tool} {}{options}{}",
             self.name(),
             &self.0[self.name().len()..]
         )
     }
-    fn help(&self, tool: &str) {
+    pub(super) fn help(&self, tool: &str) {
         println!("{}\n\n{}\n", self.1, self.usage(tool));
         for Opt(syntax, about) in self.options() {
             println!("  {syntax:<34} {about}");
         }
         println!("  {:<34} Show help for this command.", "-h, --help");
+        if self.name() == tool {
+            println!("  {:<34} Show the version.", "-V, --version");
+            println!("\nUse -- before paths starting with '-'.");
+        }
     }
 }
 
@@ -86,7 +93,7 @@ fn count_threads(value: &OsString) -> AnyResult<usize> {
         .to_str()
         .and_then(|s| s.parse::<NonZeroUsize>().ok())
         .ok_or_else(|| {
-            format!("invalid --threads {value:?}. Use a positive whole number, for example --threads 4.")
+            format!("invalid --threads {value:?}. Use a positive integer, for example --threads 4.")
         })?
         .get())
 }
@@ -212,7 +219,7 @@ pub fn run(
     })
 }
 
-fn parse_command(
+pub(super) fn parse_command(
     tool: &str,
     command: &'static Command,
     mut args: impl Iterator<Item = OsString>,
@@ -276,7 +283,8 @@ fn parse_command(
             } else {
                 &hint
             };
-            return Err(format!("unrecognized option {token:?}.{fix}").into());
+            let kind = if command.name() == tool { "unknown" } else { "unrecognized" };
+            return Err(format!("{kind} option {token:?}.{fix}").into());
         };
         let mut words = opt.0.split_ascii_whitespace();
         let name = words.next().unwrap();
@@ -304,11 +312,12 @@ fn parse_command(
                 }
                 call.threads = Some(count_threads(&values[0])?);
             }
-            "--archive" | "--fast" if call.has(name) => {
+            "--archive" | "--fast" | "--lossywav" | "--lossywav-quality" if call.has(name) => {
                 return Err(format!("duplicate {name} option").into());
             }
-            "--archive" if call.has("--fast") => return Err("--fast and --archive are mutually exclusive".into()),
-            "--fast" if call.has("--archive") => return Err("--fast and --archive are mutually exclusive".into()),
+            "--archive" | "--fast" if call.has("--fast") || call.has("--archive") => {
+                return Err("--fast and --archive are mutually exclusive. Choose only one preset.".into());
+            }
             _ => call.flags.push((name, values)),
         }
     }

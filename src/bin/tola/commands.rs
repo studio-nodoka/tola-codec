@@ -36,9 +36,9 @@ pub const COMMANDS: &[Command] = &[
         "encode INPUT OUTPUT.tola",
         "Compress a WAV using Standard (default), Fast or Archive. Adaptive Multichannel is automatic for packed 24-bit integer PCM with 3-16 channels.",
         &[
-            WORKERS, BATCH, FILE_OPTIONS, DIGEST, METADATA,
+            WORKERS, BATCH, FILE_OPTIONS, DIGEST, METADATA, super::lossywav::OPTIONS,
             &[Opt("--adaptive-dsd", "Encode stereo LSB-first DSF at DSD64, DSD128 or DSD256. Use without --fast or --archive."),
-              Opt("--verify", "Check the decoded PCM or the complete Adaptive DSD source file.")],
+              Opt("--verify", "Check decoded PCM against the input (the processed WAV with --lossywav) or verify the complete Adaptive DSD source.")],
         ],
     ),
     Command(

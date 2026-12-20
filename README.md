@@ -36,7 +36,8 @@
 - **Live capture:** [Start playback during recording](docs/commands.md#capture-live-audio) and seek through the finished file.
 - **Metadata:** Add tags, cover art and cue sheets.
 - **ReplayGain:** Save volume information so players can match loudness across tracks without changing the recorded samples.
-- **Verification:** Use [`--verify`](docs/commands.md#convert-wav-audio) to check the decoded audio against the original.
+- **Verification:** Use [`--verify`](docs/commands.md#convert-wav-audio) to check the decoded audio against the encoder’s input.
+- **Optional lossyWAV preprocessing:** In CLI 1.2.2 or later, use [`--lossywav`](docs/commands.md#optional-lossywav-preprocessing) to make a smaller, lossy copy. Keep the original WAV.
 - **Batch conversion:** [Convert an album in one command](docs/commands.md#convert-several-recordings).
 - **Parallel processing:** Use multiple CPU cores to process separate blocks at once or limit the number of worker threads.
 
@@ -44,11 +45,7 @@
 
 If you already have [TOLA Converter](converter/README.md), drop in a file, leave **Standard** selected and click **Convert**.
 
-For the command line, [download the CLI](#downloads) and add the folder containing `tola` to your `PATH`.
-To build from source, install stable Rust with Cargo and a C compiler. On Windows use the MSVC toolchain, C++ build tools and Windows SDK.
-Run `cargo tola-release` from the repository root and add `target/release` to your `PATH`.
-
-Try these commands with a WAV file and two unused output names.
+[Download the CLI](#downloads) and add the folder containing the TOLA tools to your `PATH`. Open a terminal in the folder containing `song.wav` and choose new names for the output files.
 
 ~~~sh
 tola encode --verify song.wav song.tola
@@ -56,8 +53,7 @@ tola info song.tola
 tola decode song.tola restored.wav
 ~~~
 
-The first command checks that the audio survives conversion. The second shows what the file contains. The third writes a WAV with the original samples.
-If you need the **entire original file**, including its header and metadata, [use `tola-archive` from the start](docs/commands.md#preserve-the-original-file).
+Use [`tolaenc`](docs/commands.md#convert-wav-audio) to encode a single file or [`tola-archive`](docs/commands.md#preserve-the-original-file) to preserve the entire source file, including its header and metadata.
 
 ## TOLA presets
 
@@ -125,7 +121,7 @@ Results vary with the recording, CPU and storage.
 ## Add TOLA to an application
 
 TOLA 1.2.0 includes Adaptive DSD and faster Archive decoding on supported x86-64 processors.
-The command-line tool is version 1.2.1 and the SDK is version 0.8.1.
+The CLI is version 1.2.2 and the SDK is version 0.8.1.
 The library chooses optimized routines automatically on supported processors.
 
 - Read the [.tola container specification](docs/TOLA-v1.md) for the file layout, metadata, seeking and a complete sample file.
