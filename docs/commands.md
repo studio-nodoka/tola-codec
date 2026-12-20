@@ -1,6 +1,6 @@
 # TOLA commands
 
-[Download the CLI](../README.md#downloads) · [Run the CLI](../README.md#convert-a-recording) · [Choose a preset](../README.md#tola-presets) · [Desktop converter](../converter/README.md)
+[Download CLI 1.2.2](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.2) · [Run the CLI](../README.md#convert-a-recording) · [Choose a preset](../README.md#tola-presets) · [Desktop converter](../converter/README.md)
 
 Choose a new name for each output file. Use quotes around paths that contain spaces.
 

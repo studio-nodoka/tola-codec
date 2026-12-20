@@ -15,7 +15,7 @@
 
 <!-- /converter-downloads -->
 
-**[TOLA CLI 1.2.1](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.1)** · [Windows x64 (ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/cli-v1.2.1/TOLA-CLI-1.2.1-windows-x64.zip) · [macOS (Apple Silicon, DMG)](https://github.com/studio-nodoka/tola-codec/releases/download/cli-v1.2.1/TOLA-CLI-1.2.1-macos-arm64.dmg)
+**[TOLA CLI 1.2.2](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.2)** · [Windows x64 (ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/cli-v1.2.2/TOLA-CLI-1.2.2-windows-x64.zip) · [macOS (Apple Silicon, DMG)](https://github.com/studio-nodoka/tola-codec/releases/download/cli-v1.2.2/TOLA-CLI-1.2.2-macos-arm64.dmg)
 
 **[TOLA SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1)** · [Windows x64 (ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/sdk-v0.8.1/tola-c-sdk-0.8.1-x86_64-pc-windows-msvc.zip) · [macOS (Apple Silicon, ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/sdk-v0.8.1/tola-c-sdk-0.8.1-aarch64-apple-darwin.zip)
 
