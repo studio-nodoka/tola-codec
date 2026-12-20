@@ -40,20 +40,3 @@ These downloads have been tested on Windows x64. Choose the plugin for your appl
 ## Saving changes
 
 Use a writable local file and leave enough free space for a temporary copy. If the file is locked, stop playback and close it in other applications before saving. The players preserve existing artwork. Picard can also change it.
-
-## Verify a download
-
-Compare the SHA-256 hash of the original download with its entry in [SHA256SUMS](SHA256SUMS). For example, run this in PowerShell from the folder containing the foobar2000 component.
-
-```powershell
-Get-FileHash -Algorithm SHA256 .\foo_input_tola.fb2k-component
-```
-
-Nodoka, LLC signs the Windows DLLs and a [catalog](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/SHA256SUMS.cat) that covers all four packages, including Picard’s Python ZIP. To verify the full set, save the four unopened packages, [SHA256SUMS](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/SHA256SUMS) and the catalog together in an otherwise empty folder. Run these commands there.
-
-```powershell
-Get-AuthenticodeSignature .\SHA256SUMS.cat | Format-List Status, SignerCertificate
-Test-FileCatalog -Path . -CatalogFilePath .\SHA256SUMS.cat
-```
-
-Both checks should return `Valid`, and the signer should be **Nodoka, LLC**.
