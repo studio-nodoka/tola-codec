@@ -10,5 +10,7 @@
 plugins/*/*.aimppack binary
 plugins/*/*.fb2k-component binary
 plugins/*/*.zip binary
+plugins/windows/*.msi binary
+plugins/*/SHA256SUMS -text
 plugins/SHA256SUMS -text
 plugins/SHA256SUMS.cat binary

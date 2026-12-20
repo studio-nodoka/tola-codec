@@ -19,6 +19,10 @@
 
 **[TOLA SDK 0.8.1](https://github.com/studio-nodoka/tola-codec/releases/tag/sdk-v0.8.1)** · [Windows x64 (ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/sdk-v0.8.1/tola-c-sdk-0.8.1-x86_64-pc-windows-msvc.zip) · [macOS (Apple Silicon, ZIP)](https://github.com/studio-nodoka/tola-codec/releases/download/sdk-v0.8.1/tola-c-sdk-0.8.1-aarch64-apple-darwin.zip)
 
+**[TOLA Windows Integration 0.1.0](plugins/windows/README.md)** · [Windows x64 installer](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/windows/TOLA-Windows-Integration-0.1.0-windows-x64.msi) · Add Media Foundation playback, show tags and covers in File Explorer, or enable both.
+
+**[TOLA integration 0.2.0 for FFmpeg 9.0.2](plugins/ffmpeg/README.md)** · [Windows x64 tools](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64.zip) · [Matching source](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64-source.zip) · Uses [FFmpeg](https://ffmpeg.org/) under the [GNU LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html).
+
 **[Plugins for Windows x64](plugins/README.md)** · [AIMP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/aimp/aimp_tola-0.1.0-windows-x64.aimppack) · [foobar2000](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/foobar2000/foo_input_tola.fb2k-component) · [MusicBrainz Picard](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/picard/tola-picard-0.1.0.zip) · [VLC](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-windows-x64.zip)
 
 **[Plugins for macOS (Apple Silicon)](plugins/README.md#macos-apple-silicon)** · [foobar2000](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/foobar2000/macos-arm64/foo_input_tola.fb2k-component) · [MusicBrainz Picard](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/picard/tola-picard-0.1.0.zip) · [VLC](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-macos-arm64.dmg)

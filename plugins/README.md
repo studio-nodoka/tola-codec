@@ -1,10 +1,10 @@
-# TOLA plugins
+# TOLA plugins and integrations
 
-Play and seek through `.tola` recordings in AIMP, foobar2000 or VLC. All four plugins can edit tags without re-encoding the audio. Use MusicBrainz Picard to match albums and replace cover art.
+Play and tag `.tola` recordings in AIMP, foobar2000 or VLC. Use MusicBrainz Picard to match albums and replace cover art. On Windows, you can also add playback to compatible apps, see music details in File Explorer or convert recordings with FFmpeg.
 
 ## Downloads
 
-Choose your platform and application. Each plugin works independently.
+Choose your platform and application. You can use each integration on its own.
 
 ### macOS (Apple Silicon)
 
@@ -18,12 +18,34 @@ The foobar2000 component and VLC launcher require macOS 12 or later. Both are si
 
 ### Windows x64
 
-| Application | Plugin download | Setup |
+| Application | Download | Setup |
 | --- | --- | --- |
 | AIMP 5.40 (64-bit) | [0.1.0 · AIMPPACK](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/aimp/aimp_tola-0.1.0-windows-x64.aimppack) | [Install in AIMP](#aimp) |
+| FFmpeg 9.0.2 with TOLA | [0.2.0 · Tools](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64.zip) · [Matching source](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64-source.zip) | [Use FFmpeg](#ffmpeg-with-tola) |
 | foobar2000 2.x (64-bit) | [0.2.0 · Component](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/foobar2000/foo_input_tola.fb2k-component) | [Install in foobar2000](#foobar2000-on-windows) |
 | MusicBrainz Picard 3 | [0.1.0 · ZIP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/picard/tola-picard-0.1.0.zip) | [Install in Picard](#musicbrainz-picard) |
 | VLC 3 (64-bit) | [0.1.0 · ZIP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-windows-x64.zip) | [Install in VLC](#vlc-on-windows) |
+| Windows Integration | [0.1.0 · MSI](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/windows/TOLA-Windows-Integration-0.1.0-windows-x64.msi) | [Set up playback and File Explorer](#windows-integration) |
+
+## Windows Integration
+
+Run the signed installer as an administrator. Choose **Media Foundation playback**, **File Explorer** or both. Reopen your player and Explorer windows. Your default player stays the same.
+
+- **Media Foundation playback** lets compatible 64-bit Windows apps open and seek through local `.tola` recordings. Players with their own decoders may need a dedicated plugin.
+- **File Explorer** shows read-only music tags in **Details** view and embedded covers in **Large icons** view. Use Picard or a player plugin to edit tags.
+
+See the [Windows guide](windows/README.md) for supported formats, troubleshooting and removal.
+
+## FFmpeg with TOLA
+
+Extract the ZIP to a writable folder on your Windows drive. Open PowerShell in that folder and put a WAV file named `song.wav` there. These commands create a TOLA file and show its audio format and tags.
+
+~~~powershell
+.\ffmpeg.exe -n -i song.wav -c:a tola song.tola
+.\ffprobe.exe -v error -show_format -show_streams song.tola
+~~~
+
+This custom audio build uses [FFmpeg](https://ffmpeg.org/) under the [GNU LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). See [conversion and tagging examples](ffmpeg/README.md) or download the [integration source only](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-source.zip).
 
 ## AIMP
 
