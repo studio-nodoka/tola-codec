@@ -1,32 +1,54 @@
 # TOLA commands
 
-[Build the CLI](../README.md#convert-a-recording) · [Choose a preset](../README.md#tola-presets) · [Desktop converter](../converter/README.md)
+[Download the CLI](../README.md#downloads) · [Run the CLI](../README.md#convert-a-recording) · [Choose a preset](../README.md#tola-presets) · [Desktop converter](../converter/README.md)
 
-[Download TOLA CLI 1.2.1](https://github.com/studio-nodoka/tola-codec/releases/tag/cli-v1.2.1) for Windows x64 or macOS on Apple Silicon. The package includes `tola`, `tolaenc`, `toladec` and `tola-archive`. [Backup downloads](../README.md#downloads) are also available.
-
-Use `tola` to convert WAV audio, encode [Adaptive DSD](#adaptive-dsd), extract clips or capture a live stream.
-Use [`tola-archive`](#preserve-the-original-file) if you need to restore the exact source file or store native DSD.
-Choose new names for output files.
+Choose a new name for each output file. Use quotes around paths that contain spaces.
 
 ## Convert WAV audio
+
+Use `tola encode` to compress a WAV and `tola decode` to restore it. Standard is the default preset.
 
 ~~~sh
 tola encode --verify song.wav song.tola
 tola decode song.tola restored.wav
 ~~~
 
-Standard is the default. Select one preset per file.
-These examples show a faster stereo conversion and an Archive conversion with a title and cover image.
+For a single file, you can also use `tolaenc`. It accepts WAV, AIFF, CAF, AU and supported DSF and DFF files.
 
 ~~~sh
-tola encode --fast --threads 4 song.wav fast.tola
+tolaenc --verify "My Song.wav" "My Song.tola"
+toladec "My Song.tola" "My Song restored.wav"
+~~~
+
+- Add `--fast` for faster stereo encoding or `--archive` for smaller stereo files.
+- Use `--verify` to check the decoded audio against the encoder’s input.
+- Use `--threads 4` to limit the tool to four workers. Omit it for automatic selection.
+
+With `tola encode`, repeat `--tag` to add more tags. Use a JPEG or PNG file with `--cover`. Add `--blake3` to select a BLAKE3 checksum for mono or stereo PCM.
+
+~~~sh
 tola encode --archive --tag "TITLE=Opening Night" --cover cover.jpg song.wav album.tola
 ~~~
 
-- `--verify` decodes the result and checks the audio against the input before keeping it.
-- `--threads 1` limits encoding or decoding to one worker. Use a positive number or omit this option to let TOLA choose.
-- Repeat `--tag "KEY=value"` for more tags. Use a JPEG or PNG file with `--cover`.
-- Native mono and stereo packets use CRC-32 by default. Use `--blake3` to select BLAKE3 for the recording checksum. [Striped layouts](TOLA-v1.md#stripes) already use BLAKE3.
+### Optional lossyWAV preprocessing
+
+**Keep the original WAV.** `--lossywav` permanently discards some audio detail. Omit it for lossless encoding.
+
+Use TOLA CLI 1.2.2 or later. Install [lossyWAV](https://wiki.hydrogenaudio.org/index.php?title=Lossywav) separately and add it to your `PATH`, or set `TOLA_LOSSYWAV` to the full path of its executable.
+
+Use a 16-, 24- or 32-bit integer WAV with 1–8 channels at 32 kHz or above. Use packed 24-bit samples for 24-bit audio. Allow temporary space for one uncompressed WAV.
+
+~~~sh
+tolaenc --lossywav --verify song.wav song.lossy.tola
+~~~
+
+To choose a quality, add `--lossywav-quality` followed by `extraportable`, `portable`, `economic`, `standard` (default), `high`, `extreme` or `insane`.
+
+~~~sh
+tola encode --lossywav --lossywav-quality high --verify song.wav song.high.tola
+~~~
+
+With `--lossywav`, `--verify` compares the decoded audio with the processed WAV. You can decode the file with `tola decode` without installing lossyWAV.
 
 ### Convert several recordings
 
@@ -42,17 +64,13 @@ It never overwrites a destination. If a pair fails, earlier results stay in plac
 
 ### Audio formats
 
-PCM stores a sequence of samples. TOLA accepts 1–256 interleaved channels, including integer audio and 32-bit or 64-bit floating point.
-Keep the original sample rate and precision. The compressed bitrate depends on the sound.
+For lossless encoding, use WAV files with 1–256 interleaved channels. TOLA accepts integer samples and 32-bit or 64-bit floating-point samples.
 
 ### Multichannel audio
 
-Start with Standard and preserve the speaker layout.
-TOLA defaults to Adaptive Multichannel for 3–16 channels of 24-bit integer PCM stored in three bytes per sample.
-Other formats, including 24 valid bits in a 32-bit word, use a different PCM encoding automatically.
-On Windows allow temporary space for the uncompressed audio when converting surround files. The encoder trims the output to the compressed size when it finishes.
+Use Standard for surround WAVs. TOLA selects Adaptive Multichannel automatically for 3–16 channels of packed 24-bit PCM. On Windows, allow enough free space for an uncompressed copy.
 
-Older channel-pair recordings decode automatically. To write files readable by SDK 0.4.0, use `--legacy-surround` with `tola encode`, `tola-archive encode` or `tola encode-live`. This can increase file size. It has no effect on mono or stereo.
+For players that require the older channel-pair format, add `--legacy-surround` to `tola encode`, `tola-archive encode` or `tola encode-live`.
 
 ~~~sh
 tola-archive encode --legacy-surround --verify surround.wav compatible.tola
@@ -72,11 +90,7 @@ tola seek song.tola 48000 96000 clip.wav
 
 ## Preserve the original file
 
-Build the second tool from the repository root, then add `archive/target/release` to your `PATH`.
-
-~~~sh
-cargo build --locked --release --manifest-path archive/Cargo.toml
-~~~
+Use `tola-archive` to restore the original file, including its header and metadata.
 
 ~~~sh
 tola-archive encode --verify --seal master.aiff master.tola
@@ -99,7 +113,7 @@ For FLAC, Apple Lossless and raw PCM, see [converter inputs](../converter/README
 
 ## Adaptive DSD
 
-Choose `--adaptive-dsd` for a stereo DSF recorded at DSD64, DSD128 or DSD256. It keeps the original one-bit audio, file header, padding and tags. Standard, Fast, Archive and Live keep their existing behavior. Leave off this option for DFF, multichannel DSF or other DSF layouts supported by `tola-archive`.
+Choose `--adaptive-dsd` for a stereo DSF recorded at DSD64, DSD128 or DSD256. It keeps the original one-bit audio, file header, padding and tags. Leave off this option for DFF, multichannel DSF or other DSF layouts supported by `tola-archive`.
 
 ~~~sh
 tola encode --adaptive-dsd --verify input.dsf music.tola
@@ -110,7 +124,7 @@ tola decode music.tola restored.dsf
 
 You can also use `tola-archive encode --adaptive-dsd --seal --verify` to include an encoded-data checksum for `quick-verify`. Both tools accept `read-dsd music.tola 0 4096` to write the first 4,096 packed bytes from each channel to standard output. Output alternates left and right bytes, with the earliest bit first in the most significant position.
 
-Adaptive DSD requires a 92-byte header, least-significant-bit-first packing, 4,096 bytes per channel block and at most 16 MiB after the audio. An unsupported input or a conflicting preset returns an error. Use TOLA 1.2.0 or SDK 0.8.0 to read these files.
+Adaptive DSD requires a 92-byte header, least-significant-bit-first packing, 4,096 bytes per channel block and at most 16 MiB after the audio.
 
 ## Capture Live audio
 
@@ -129,10 +143,9 @@ The arguments give the sample rate in Hz, channel count and bits per sample.
 - For 24 valid bits left-aligned in 32-bit words, use `tola encode-live --valid-bits 24 48000 2 32`.
 - For packed 24-bit 5.1 audio with back speakers in WAVE order, use `tola encode-live --channel-mask 0x3f 48000 6 24`. Use the source mask when known. Zero means unspecified.
 
-For native mono, native stereo and Adaptive Multichannel, each full Live packet holds 6,144 frames.
-At 48 kHz that is 128 ms of audio before processing and transport time. End on a complete frame and let the encoder finish so players can seek in the saved file.
+Stop the input on a complete frame and let the encoder finish so you can seek in the saved file.
 
 ## Find more commands
 
-Run `tola help encode` for one command or `tola help all` for the WAV and Live options.
+Run `tolaenc --help` for the standalone encoder, `tola encode --help` for WAV encoding or `tola help all` for all commands.
 Run `tola-archive help all` for ReplayGain, cue sheets, attachments and metadata editing.
