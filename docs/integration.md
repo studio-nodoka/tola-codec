@@ -115,6 +115,8 @@ The [C SDK](../archive/sdk/README.md#live-audio) exposes the same three steps.
 
 ## Player plug-ins
 
+For ready-to-install versions of the AIMP, foobar2000, MusicBrainz Picard and VLC plugins, see the [plugin guide](../plugins/README.md). The packaged VLC plugin includes a third DLL for tag editing. The instructions below build the playback plugin from source.
+
 ### VLC 3 on Windows x64
 
 Build the shared library from the repository root with `cargo build --locked --release --manifest-path archive/Cargo.toml`. Install Zig and get headers matching the VLC installation. Replace the two VLC paths below.
