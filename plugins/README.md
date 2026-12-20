@@ -1,6 +1,6 @@
 # TOLA plugins and integrations
 
-Play and tag `.tola` recordings in AIMP, foobar2000 or VLC. Use MusicBrainz Picard to match albums and replace cover art. On Windows, you can also add playback to compatible apps, see music details in File Explorer or convert recordings with FFmpeg.
+Play and tag `.tola` recordings in AIMP, foobar2000 or VLC. Use MusicBrainz Picard to match albums and replace cover art. On Mac and Windows, you can also play recordings in compatible apps, see music details in Finder or File Explorer and convert recordings with FFmpeg.
 
 ## Downloads
 
@@ -10,11 +10,13 @@ Choose your platform and application. You can use each integration on its own.
 
 | Application | Plugin download | Setup |
 | --- | --- | --- |
+| FFmpeg 9.0.2 with TOLA | [0.2.0 · DMG](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-macos-arm64.dmg) · [Matching Mac source](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-macos-arm64-source.zip) | [Use FFmpeg on Mac](ffmpeg/MACOS.md) |
 | foobar2000 2.x | [0.2.0 · Component](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/foobar2000/macos-arm64/foo_input_tola.fb2k-component) | [Install in foobar2000](#foobar2000-on-mac) |
 | MusicBrainz Picard 3 | [0.1.0 · ZIP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/picard/tola-picard-0.1.0.zip) | [Install in Picard](#musicbrainz-picard) |
+| TOLA Integration | [0.1.0 · DMG](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/macos/TOLA-Integration-0.1.0-macos-arm64.dmg) | [Set up Finder and playback](macos/README.md) |
 | VLC 3 | [0.1.0 · DMG](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-macos-arm64.dmg) | [Install TOLA for VLC](#vlc-on-mac) |
 
-The foobar2000 component and VLC launcher require macOS 12 or later. Both are signed by Nodoka, LLC and notarized by Apple. Picard uses the same Python plugin on both platforms. We tested with foobar2000 2.26.4, VLC 3.0.24 and Picard 3.0.6.
+TOLA Integration requires macOS 15 or later. The foobar2000 component, VLC launcher and FFmpeg tools require macOS 12 or later. All four are signed by Nodoka, LLC and notarized by Apple. [Check the Mac downloads](SHA256SUMS-macos-arm64). Picard uses the same Python plugin on both platforms. We tested with foobar2000 2.26.4, VLC 3.0.24 and Picard 3.0.6.
 
 ### Windows x64
 
@@ -27,6 +29,10 @@ The foobar2000 component and VLC launcher require macOS 12 or later. Both are si
 | VLC 3 (64-bit) | [0.1.0 · ZIP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/vlc/TOLA-VLC-0.1.0-windows-x64.zip) | [Install in VLC](#vlc-on-windows) |
 | Windows Integration | [0.1.0 · MSI](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/windows/TOLA-Windows-Integration-0.1.0-windows-x64.msi) | [Set up playback and File Explorer](#windows-integration) |
 
+## Mac integration
+
+Drag **TOLA Integration** to **Applications** and open it once. Choose **Open Recording…** in the app or press **Space** on a recording in Finder to play, pause and seek. Finder can show embedded front covers and Spotlight can index music tags. To use the reader in other apps, enable **TOLA Audio Reader** under **Media Extensions** in System Settings. See the [Mac guide](macos/README.md) for compatibility and setup.
+
 ## Windows Integration
 
 Run the signed installer as an administrator. Choose **Media Foundation playback**, **File Explorer** or both. Reopen your player and Explorer windows. Your default player stays the same.
@@ -38,14 +44,16 @@ See the [Windows guide](windows/README.md) for supported formats, troubleshootin
 
 ## FFmpeg with TOLA
 
-Extract the ZIP to a writable folder on your Windows drive. Open PowerShell in that folder and put a WAV file named `song.wav` there. These commands create a TOLA file and show its audio format and tags.
+On Mac, copy the **TOLA FFmpeg** folder from the disk image and use the [Terminal examples](ffmpeg/MACOS.md).
+
+On Windows, extract the ZIP to a writable folder on your Windows drive. Open PowerShell in that folder and put a WAV file named `song.wav` there. These commands create a TOLA file and show its audio format and tags.
 
 ~~~powershell
 .\ffmpeg.exe -n -i song.wav -c:a tola song.tola
 .\ffprobe.exe -v error -show_format -show_streams song.tola
 ~~~
 
-This custom audio build uses [FFmpeg](https://ffmpeg.org/) under the [GNU LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). See [conversion and tagging examples](ffmpeg/README.md) or download the [integration source only](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-source.zip).
+These custom audio builds use [FFmpeg](https://ffmpeg.org/) under the [GNU LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). See [conversion and tagging examples](ffmpeg/README.md) or download the [integration source only](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-source.zip).
 
 ## AIMP
 
@@ -96,7 +104,7 @@ To uninstall, quit VLC and move **TOLA for VLC** to the Trash.
 
 ## Playback
 
-Both Mac players support seeking in Standard, Fast, Archive and finished Live recordings, embedded front covers and ReplayGain. DSD64, DSD128 and DSD256 play as 176.4 kHz PCM. For native DSD restoration, use the [TOLA CLI](../docs/commands.md).
+The foobar2000 and VLC plugins on Mac support seeking in Standard, Fast, Archive and finished Live recordings, embedded front covers and ReplayGain. DSD64, DSD128 and DSD256 play as 176.4 kHz PCM. For native DSD restoration, use the [TOLA CLI](../docs/commands.md).
 
 - foobar2000 supports local native TOLA files with up to 32 channels.
 - VLC supports mono, stereo and surround audio including 5.1 and 7.1, up to 384 kHz. It also plays single-stream Ogg/TOLA locally and over HTTP. Seeking requires a seekable source. Network and Ogg streams are read-only.

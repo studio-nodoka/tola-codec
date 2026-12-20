@@ -1,6 +1,15 @@
-# FFmpeg with TOLA for Windows x64
+# FFmpeg with TOLA
 
-[Windows x64 tools 0.2.0](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64.zip) · [Matching Windows source](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64-source.zip) · [Integration source only](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-source.zip)
+Convert, inspect and tag local recordings with FFmpeg 9.0.2 and TOLA integration 0.2.0.
+
+| Platform | Download | Setup | Source |
+| --- | --- | --- | --- |
+| macOS 12 or later on Apple Silicon | [Mac disk image](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-macos-arm64.dmg) | [Terminal examples](MACOS.md) | [Matching Mac source](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-macos-arm64-source.zip) |
+| Windows x64 | [Windows ZIP](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64.zip) | [PowerShell examples](#windows-setup) | [Matching Windows source](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-windows-x64-source.zip) |
+
+[SHA-256 checksums](SHA256SUMS)
+
+## Windows setup
 
 Extract the entire ZIP to a writable local folder on your Windows drive. Put a WAV or FLAC file in that folder, then open PowerShell there. Use the commands below with your own filenames. Keep your usual FFmpeg installation for video, network streams and formats outside this audio build.
 
@@ -44,4 +53,4 @@ python .\tags.py apply song.tola song.ffmeta tagged.tola --ffprobe .\ffprobe.exe
 
 ## Source and licenses
 
-Studio Nodoka builds these tools from FFmpeg 9.0.2 with TOLA integration 0.2.0. This build uses [FFmpeg](https://ffmpeg.org/) code under the [GNU LGPL version 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). The matching Windows source includes FFmpeg, the TOLA codec, dependencies and build instructions. The smaller integration archive contains the adapter and its tests. See `licenses` for the license texts and dependency notices. The TOLA integration is MIT licensed.
+These audio builds use [FFmpeg](https://ffmpeg.org/) under the [GNU LGPL version 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). Each matching source ZIP includes FFmpeg, the TOLA codec, dependencies, `changes.diff` and instructions for rebuilding and relinking. The smaller [integration source archive](https://raw.githubusercontent.com/studio-nodoka/tola-codec/main/plugins/ffmpeg/TOLA-FFmpeg-0.2.0-source.zip) contains the adapter and its tests. See `licenses` in each download for license texts and dependency notices. The TOLA integration is MIT licensed.
