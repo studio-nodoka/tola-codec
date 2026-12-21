@@ -87,6 +87,49 @@ fn dot(t: &[i32; N], data: &[i32], q: u32, extra: [i32; 3]) -> (i32, bool) {
         correction & 1 == 0,
     )
 }
+#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn vector_prediction_matches_dot() {
+    if !prediction::available() {
+        return;
+    }
+    let mut seed = 123u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as i32
+    };
+    let v: Vec<_> = (0..6144).map(|_| next() >> 7).collect();
+    let t = std::array::from_fn::<_, N, _>(|_| next() >> 8);
+    let extra = [i32::MAX, -65537, i32::MIN];
+    for n in [N, N + 15, N + 16, N + 31, N + 32, N + 33, 6144] {
+        for q in 3..=18 {
+            for signed in [false, true] {
+                let mut z = vec![u32::MAX; n];
+                // SAFETY: the feature check above covers the current target.
+                let end = unsafe { prediction::analyze(&v[..n], &mut z, &t, q, extra, signed) };
+                assert!(end >= N && end <= n && n - end < 32);
+                assert!(z[..N].iter().chain(&z[end..]).all(|&v| v == u32::MAX));
+                for i in N..n {
+                    let (pred, flip) = dot(&t, &v[i - N..i], q, extra);
+                    let e = v[i].wrapping_sub(pred);
+                    let code = fold(if !signed && flip { e.wrapping_neg() } else { e });
+                    if i < end {
+                        assert_eq!(z[i], code);
+                    } else {
+                        z[i] = code;
+                    }
+                }
+                let mut decoded = vec![0; n];
+                decoded[..N].copy_from_slice(&v[..N]);
+                // SAFETY: the same feature check covers the inverse filter.
+                let stop = unsafe { restore_vector(&mut decoded, &z, &t, q, extra, signed) };
+                assert_eq!(stop, N + (n - N) / 8 * 8);
+                assert_eq!(decoded[..stop], v[..stop]);
+            }
+        }
+    }
+}
+
 fn warm(x: &[i32], i: usize) -> i32 {
     if i == 0 {
         return 0;
@@ -192,10 +235,20 @@ pub(super) fn analyze(v: &[i32], dst: &mut Vec<u8>, signed: bool, live: bool, z:
     let offset = if accelerated() {
         // SAFETY: the loop processes only complete groups in equally long buffers.
         unsafe { analyze_vector(v, z, t, q, extra, signed) }
+    } else if prediction::available() {
+        // SAFETY: AVX2 is available and the channel buffers have equal lengths.
+        unsafe { prediction::analyze(v, z, &t, q, extra, signed) }
     } else {
         N
     };
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    let offset = if prediction::available() {
+        // SAFETY: NEON is available and the channel buffers have equal lengths.
+        unsafe { prediction::analyze(v, z, &t, q, extra, signed) }
+    } else {
+        N
+    };
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let offset = N;
     for i in offset..v.len() {
         let (pred, flip) = dot(&t, &v[i - N..i], q, extra);
@@ -233,10 +286,24 @@ fn shuffle(z: &mut [u32], reverse: bool) {
     }
 }
 // The eight independent 768-frame spans fill one SIMD register.
-// SAFETY: the last gather and scatter index is 7*768+767.
+// The wide path can also scatter all eight results in a single instruction.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512vbmi2,avx2,fma")]
 unsafe fn vertical(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 3], signed: bool) {
+    // SAFETY: the wide path enables AVX2 and the AVX-512 mask and scatter instructions.
+    unsafe { vertical_inner::<true>(v, z, t, q, extra, signed) }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn restore_spans(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 3], signed: bool) {
+    // SAFETY: the narrow implementation requires only AVX2.
+    unsafe { vertical_inner::<false>(v, z, t, q, extra, signed) }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn vertical_inner<const WIDE: bool>(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 3], signed: bool) {
     assert_eq!(v.len(), 6144);
     assert_eq!(z.len(), 6144);
     for start in (0..6144).step_by(768) {
@@ -244,6 +311,8 @@ unsafe fn vertical(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 
             v[i] = warm(v, i).wrapping_add(unfold(z[i]));
         }
     }
+    // SAFETY: both channel buffers have 6144 samples and the largest
+    // gather or scatter index is 7 * 768 + 767. Only WIDE uses AVX-512.
     unsafe {
         let mut line = [_mm256_setzero_si256(); 768];
         let idx = _mm256_mullo_epi32(
@@ -259,7 +328,7 @@ unsafe fn vertical(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 
         let sign = _mm256_set1_epi32(-(signed as i32));
         for i in N..768 {
             let r = _mm256_i32gather_epi32::<4>(z.as_ptr().add(i).cast(), idx);
-            line[i] = synthesize::<N>(
+            line[i] = synthesize::<N, WIDE>(
                 line[i - N..i].try_into().unwrap(),
                 &w,
                 &c,
@@ -268,10 +337,97 @@ unsafe fn vertical(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 
                 r,
                 [line[i - 3], line[i - 2], line[i - 1]],
             );
-            _mm256_i32scatter_epi32::<4>(v.as_mut_ptr().add(i), idx, line[i]);
+            if WIDE {
+                _mm256_i32scatter_epi32::<4>(v.as_mut_ptr().add(i), idx, line[i]);
+            } else {
+                let mut values = [0i32; 8];
+                _mm256_storeu_si256(values.as_mut_ptr().cast(), line[i]);
+                for lane in 0..8 {
+                    v[lane * 768 + i] = values[lane];
+                }
+            }
         }
     }
 }
+
+// Decode four independent Live spans at a time. Split the accumulation
+// across four registers so only the final result waits on the newest tap.
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+unsafe fn restore_spans(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 3], signed: bool) {
+    use std::arch::aarch64::*;
+    assert_eq!(v.len(), 6144);
+    assert_eq!(z.len(), 6144);
+    let shift = vdupq_n_s32(1 - q as i32);
+    let one = vdupq_n_s32(1);
+    let mut line = [vdupq_n_s32(0); 768];
+    for start in (0..6144).step_by(4 * 768) {
+        for lane in 0..4 {
+            let at = start + lane * 768;
+            for i in at + 3..at + N {
+                v[i] = warm(v, i).wrapping_add(unfold(z[i]));
+            }
+        }
+        // SAFETY: all local arrays contain four complete lanes. The last
+        // span ends at frame 6143 and estimate uses the same NEON feature.
+        unsafe {
+            for i in 0..N {
+                let init: [i32; 4] = std::array::from_fn(|j| v[start + 768*j + i]);
+                line[i] = vld1q_s32(init.as_ptr());
+            }
+            for i in N..768 {
+                let mut sums = [vdupq_n_s32(0); 4];
+                for j in 0..N {
+                    sums[j % 4] = vmlaq_n_s32(sums[j % 4], line[i - N + j], t[j]);
+                }
+                let sum = vaddq_s32(vaddq_s32(sums[0], sums[1]), vaddq_s32(sums[2], sums[3]));
+                let recent = [line[i - 3], line[i - 2], line[i - 1]];
+                let (pred, twice) = prediction::estimate(recent, sum, extra, shift);
+                let errors: [i32; 4] = std::array::from_fn(|j| unfold(z[start + 768*j + i]));
+                let mut err = vld1q_s32(errors.as_ptr());
+                if !signed {
+                    let flip = vsubq_s32(vandq_s32(twice, one), one);
+                    err = vsubq_s32(veorq_s32(err, flip), flip);
+                }
+                line[i] = vaddq_s32(pred, err);
+                let mut values = [0i32; 4];
+                vst1q_s32(values.as_mut_ptr(), line[i]);
+                for j in 0..4 {
+                    v[start + 768*j + i] = values[j];
+                }
+            }
+        }
+    }
+}
+
+#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[test]
+fn live_spans_match_independent_histories() {
+    if !prediction::available() {
+        return;
+    }
+    let mut seed = 1729u32;
+    let mut draw = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed
+    };
+    let z: Vec<u32> = (0..6144).map(|_| draw()).collect();
+    let t = std::array::from_fn(|_| (draw() as i32) >> 8);
+    let extra = [i32::MAX, i32::MIN, 7199];
+    for q in [3, 11, 18] {
+        for signed in [false, true] {
+            let mut original: Vec<i32> = (0..6144).map(|_| draw() as i32).collect();
+            let mut decoded = original.clone();
+            for (part, errors) in original.chunks_exact_mut(768).zip(z.chunks_exact(768)) {
+                restore_lane(part, errors, &t, q, extra, signed);
+            }
+            // SAFETY: the current CPU supports the selected instruction set.
+            unsafe { restore_spans(&mut decoded, &z, &t, q, extra, signed) };
+            assert_eq!(decoded, original);
+        }
+    }
+}
+
 pub(super) fn restore(
     src: &mut &[u8],
     n: usize,
@@ -317,6 +473,12 @@ pub(super) fn restore(
             unsafe { vertical(&mut v, &z, &t, q, extra, signed) }
             return Ok(v);
         }
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        if prediction::available() {
+            // SAFETY: the current CPU has AVX2 or NEON and this is a full Live packet.
+            unsafe { restore_spans(&mut v, &z, &t, q, extra, signed) };
+            return Ok(v);
+        }
         for (part, errors) in v.chunks_exact_mut(768).zip(z.chunks_exact(768)) {
             restore_lane(part, errors, &t, q, extra, signed);
         }
@@ -333,15 +495,20 @@ fn restore_lane(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 3],
     for i in 3..n.min(N) {
         v[i] = warm(&v, i).wrapping_add(unfold(z[i]));
     }
+    // The 48-tap projection costs more than the scalar loop on AVX2.
     #[cfg(target_arch = "x86_64")]
-    let i = if accelerated() {
+    let vector = if N == 16 { prediction::available() } else { accelerated() };
+    #[cfg(target_arch = "aarch64")]
+    let vector = prediction::available();
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    let i = if vector {
         // SAFETY: both slices have n elements. The loop starts at N and
         // handles only full groups of eight samples.
         unsafe { restore_vector(v, z, t, q, extra, signed) }
     } else {
         N
     };
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let i = N;
     for i in i..n {
         let (pred, flip) = dot(t, &v[i - N..i], q, extra);
@@ -353,8 +520,9 @@ fn restore_lane(v: &mut [i32], z: &[u32], t: &[i32; N], q: u32, extra: [i32; 3],
         };
     }
 }
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512vbmi2,avx2,fma")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "avx2"))]
+#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
 unsafe fn restore_vector(
     v: &mut [i32],
     z: &[u32],
@@ -373,6 +541,23 @@ unsafe fn restore_vector(
     }
     while i + 8 <= n {
         let mut ahead = [0i32; 8];
+        // SAFETY: i >= N. The eight zero-padded taps at the end of path
+        // cover the last unaligned vector, and ahead has eight slots.
+        #[cfg(target_arch = "aarch64")]
+        unsafe {
+            use std::arch::aarch64::*;
+            let mut lo = [vdupq_n_s32(0); 2];
+            let mut hi = lo;
+            for k in 0..N {
+                let coeff = path.as_ptr().add(k);
+                let sample = v[i - k - 1];
+                lo[k % 2] = vmlaq_n_s32(lo[k % 2], vld1q_s32(coeff), sample);
+                hi[k % 2] = vmlaq_n_s32(hi[k % 2], vld1q_s32(coeff.add(4)), sample);
+            }
+            vst1q_s32(ahead.as_mut_ptr(), vaddq_s32(lo[0], lo[1]));
+            vst1q_s32(ahead.as_mut_ptr().add(4), vaddq_s32(hi[0], hi[1]));
+        }
+        #[cfg(target_arch = "x86_64")]
         unsafe {
             let mut s = [_mm256_setzero_si256(); 4];
             for k in 0..N {
@@ -453,6 +638,22 @@ fn moments(data64: &[f64], cross: &mut [f64; N + 1]) {
         // SAFETY: the window has at least N samples and N is divisible by eight.
         return unsafe { moments_vector(data64, cross) };
     }
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") {
+        // SAFETY: only AVX2 is required. Keep each sum in sample order.
+        return unsafe { moments_avx2(data64, cross) };
+    }
+    moments_inner(data64, cross)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn moments_avx2(data64: &[f64], cross: &mut [f64; N + 1]) {
+    moments_inner(data64, cross)
+}
+
+#[inline(always)]
+fn moments_inner(data64: &[f64], cross: &mut [f64; N + 1]) {
     let mut acc = [0f64; N];
     for j in N..data64.len() {
         for i in 0..N {

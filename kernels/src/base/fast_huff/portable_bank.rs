@@ -12,7 +12,7 @@ const LANES: usize = 64;
 #[repr(align(64))]
 struct Table {
     params: [u32; 256],
-    inv: [f32; 256],
+    inv: [u32; 256],
     decode: [i32; 4096],
 }
 struct Bank {
@@ -22,7 +22,7 @@ struct Bank {
 const fn build_tables() -> Bank {
     let mut tables = [Table {
         params: [0; 256],
-        inv: [0.; 256],
+        inv: [0; 256],
         decode: [0; 4096],
     }; 16];
     let mut costs = [[[0u8; 4]; 256]; 4];
@@ -36,13 +36,8 @@ const fn build_tables() -> Bank {
             let k = (m * 256 + sym) * 2;
             let f = u16::from_le_bytes([bytes[k], bytes[k + 1]]) as u32;
             assert!(f > 0 && f <= 255);
-            let mut inv = 1.0f32 / f as f32;
-            if (inv as f64) * (f as f64) < 1.0 {
-                inv = inv.next_up();
-            }
-            assert!(65536.0 * (f as f64) * ((inv as f64) * (f as f64) - 1.0) < 1.0);
             tables[m].params[sym] = (f << 16) | base;
-            tables[m].inv[sym] = inv;
+            tables[m].inv[sym] = u32::MAX / f;
             let mut rank = 0;
             while rank < f {
                 tables[m].decode[(base + rank) as usize] =
@@ -62,24 +57,19 @@ static BANK: Bank = build_tables();
 fn bank() -> &'static Bank {
     &BANK
 }
-// Each renormalized state writes one 16-bit word. Compute all offsets before
-// touching the output cursor so the independent counts can execute together.
-#[cfg(target_arch = "x86_64")]
-#[inline(always)]
-unsafe fn word_bytes<const N: usize>(masks: [u16; N], popcnt: bool) -> [usize; N] {
-    if popcnt {
-        masks.map(|mask| {
-            let count: u32;
-            // SAFETY: callers have checked POPCNT once for the whole stream.
-            unsafe {
-                std::arch::asm!("popcnt {count:e}, {mask:e}",
-                    count = out(reg) count, mask = in(reg) u32::from(mask),
-                    options(pure, nomem, nostack));
-            }
-            2 * count as usize
-        })
-    } else {
-        masks.map(|mask| 2 * mask.count_ones() as usize)
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[path = "bank_simd.rs"]
+mod simd;
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn has_simd() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        is_x86_feature_detected!("avx2")
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        std::arch::is_aarch64_feature_detected!("neon")
     }
 }
 
@@ -141,6 +131,8 @@ pub(super) fn write_with(bins: &[&[u8]; 4], models: [usize; 4], out: &mut Vec<u8
         pos..out.len()
     };
     let (selected, planes) = seed(bins);
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    let vector = has_simd();
     let mut states = [SCALE; LANES];
     let seed_at = bins[selected].len() - planes * LANES;
     for (p, bytes) in bins[selected][seed_at..].chunks_exact(LANES).enumerate() {
@@ -157,10 +149,24 @@ pub(super) fn write_with(bins: &[&[u8]; 4], models: [usize; 4], out: &mut Vec<u8
         let table = &bank().tables[4 * c + models[c]];
         for symbols in bins[c][..end].rchunks_exact(LANES) {
             for (ss, ids) in states
-                .chunks_exact_mut(16)
-                .zip(symbols.chunks_exact(16))
+                .as_chunks_mut::<16>()
+                .0
+                .iter_mut()
+                .zip(symbols.as_chunks::<16>().0)
                 .rev()
             {
+                #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+                if vector {
+                    // SAFETY: has_simd checked the required feature for this architecture.
+                    let (next, mut mask) = unsafe { simd::encode(table, ss, ids) };
+                    while mask != 0 {
+                        let lane = mask.trailing_zeros() as usize;
+                        out.extend((ss[lane] as u16).to_le_bytes());
+                        mask &= mask - 1;
+                    }
+                    *ss = next;
+                    continue;
+                }
                 for (state, &id) in ss.iter_mut().zip(ids) {
                     let param = table.params[usize::from(id)];
                     let freq = param >> 16;
@@ -203,7 +209,11 @@ fn initial(src: &[u8]) -> Result<(usize, [u32; LANES])> {
     let pos;
     {
         let (data, masks) = src
-            .split_at_checked(src.len().checked_sub(LANES / 4).ok_or("short state masks")?)
+            .split_at_checked(
+                src.len()
+                    .checked_sub(LANES / 4)
+                    .ok_or("short state masks")?,
+            )
             .ok_or("short state masks")?;
         let masks: [u64; 2] = std::array::from_fn(|p| {
             let mut bytes = [0u8; 8];
@@ -254,6 +264,8 @@ pub(super) fn read_all(p: &mut &[u8], counts: [usize; 4], out: &mut [Vec<u8>; 4]
         take(p, (len & 0x7fff_ffff) as usize)?
     };
     let (mut pos, mut states) = initial(src)?;
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    let vector = has_simd();
     for (v, n) in out.iter_mut().zip(counts) {
         v.resize(n, 0);
     }
@@ -263,7 +275,26 @@ pub(super) fn read_all(p: &mut &[u8], counts: [usize; 4], out: &mut [Vec<u8>; 4]
         let table = &bank().tables[c * 4 + usize::from((tag >> (2 * c)) & 3)].decode;
         let end = if c == selected { seed_at } else { bin.len() };
         for block in bin[..end].chunks_exact_mut(LANES) {
-            for (ss, ids) in states.chunks_exact_mut(16).zip(block.chunks_exact_mut(16)) {
+            for (ss, ids) in states
+                .as_chunks_mut::<16>()
+                .0
+                .iter_mut()
+                .zip(block.as_chunks_mut::<16>().0)
+            {
+                #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+                if vector {
+                    // SAFETY: has_simd checked the CPU. Decode only touches full groups.
+                    let mut mask = unsafe { simd::decode(table, ss, ids) };
+                    // Consume words backwards, highest active lane first.
+                    while mask != 0 {
+                        let lane = 15 - mask.leading_zeros() as usize;
+                        pos = pos.checked_sub(2).ok_or("truncated normalization words")?;
+                        let word = u16::from_le_bytes([src[pos], src[pos + 1]]);
+                        ss[lane] = ss[lane] << 16 | u32::from(word);
+                        mask ^= 1 << lane;
+                    }
+                    continue;
+                }
                 let mut words = 0;
                 for (state, sym) in ss.iter_mut().zip(ids) {
                     let entry = table[(*state & 4095) as usize] as u32;

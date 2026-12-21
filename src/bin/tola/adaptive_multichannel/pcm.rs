@@ -1,6 +1,12 @@
 //! Adaptive Multichannel packet coding. Every packet starts with independent predictors.
 //! Only the small arithmetic kernels depend on the instruction set.
 use super::Layout;
+#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little")))]
+#[path = "entropy.rs"]
+mod entropy;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[path = "prediction.rs"]
+mod prediction;
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
@@ -167,7 +173,14 @@ fn pack(z: &[u32], dst: &mut Vec<u8>, carry: &mut [i32; 16]) {
         // SAFETY: CPU features are checked above. Each channel has at most FRAMES samples.
         return unsafe { pack_vector(z, dst, carry) };
     }
-    pack_portable(z, dst, carry)
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little")))]
+    if prediction::available() {
+        // SAFETY: the predictor and entropy kernels both use AVX2 or NEON.
+        return pack_blocks(z, dst, carry, |block, state, k, id, out| unsafe {
+            entropy::encode(block, state, k, id, out)
+        });
+    }
+    pack_blocks(z, dst, carry, pack_portable)
 }
 #[inline(always)]
 fn scale_for(x: &[u32]) -> (u8, u32, usize) {
@@ -283,43 +296,56 @@ unsafe fn pack_vector(z: &[u32], buf: &mut Vec<u8>, carry: &mut [i32; 16]) {
     buf.push(last);
 }
 
-// The portable coder uses the same sixteen states and digit order as the
-// vector implementation. Emit all escapes before either set of low words.
-fn pack_portable(z: &[u32], dst: &mut Vec<u8>, carry: &mut [i32; 16]) {
+// Emit escapes before either set of low words. Vector and scalar paths
+// share the tag stream, scale selection, and padding of the final block.
+fn pack_portable(block: &[u32; 128], carry: &mut [i32; 16], k: u32, id: usize, dst: &mut Vec<u8>) {
+    let m = &MAP[id];
+    for line in block.chunks_exact(16) {
+        for &x in line {
+            if x >> k >= 31 {
+                emit(dst, x);
+            }
+        }
+        if k != 0 {
+            for (s, &x) in carry.iter_mut().zip(line) {
+                let mut v = *s as u32;
+                if v >= 1u32 << (32 - k) {
+                    dst.extend_from_slice(&(v as u16).to_le_bytes());
+                    v >>= 16;
+                }
+                *s = ((v << k) | (x & ((1 << k) - 1))) as i32;
+            }
+        }
+        for (s, &x) in carry.iter_mut().zip(line) {
+            let ix = (x >> k).min(31) as usize;
+            let w = m.width[ix] as u32;
+            let mut v = *s as u32;
+            if v >= w << 20 {
+                dst.extend_from_slice(&(v as u16).to_le_bytes());
+                v >>= 16;
+            }
+            *s = (((v / w) << 12) + (v % w) + m.start[ix] as u32) as i32;
+        }
+    }
+}
+
+fn pack_blocks(
+    z: &[u32],
+    dst: &mut Vec<u8>,
+    carry: &mut [i32; 16],
+    encode: impl Fn(&[u32; 128], &mut [i32; 16], u32, usize, &mut Vec<u8>),
+) {
     let mut tags = [0u8; 128];
     let mut last = 0u8;
     for (i, block) in z.chunks(128).enumerate() {
         let (tag, k, id) = scale_for(block);
         if tag != 0 {
-            let m = &MAP[id];
-            let mut tmp = [0u32; 128];
-            tmp[..block.len()].copy_from_slice(block);
-            for line in tmp.chunks_exact(16) {
-                for &x in line {
-                    if x >> k >= 31 {
-                        emit(dst, x);
-                    }
-                }
-                if k != 0 {
-                    for (s, &x) in carry.iter_mut().zip(line) {
-                        let mut v = *s as u32;
-                        if v >= 1u32 << (32 - k) {
-                            dst.extend_from_slice(&(v as u16).to_le_bytes());
-                            v >>= 16;
-                        }
-                        *s = ((v << k) | (x & ((1 << k) - 1))) as i32;
-                    }
-                }
-                for (s, &x) in carry.iter_mut().zip(line) {
-                    let ix = (x >> k).min(31) as usize;
-                    let w = m.width[ix] as u32;
-                    let mut v = *s as u32;
-                    if v >= w << 20 {
-                        dst.extend_from_slice(&(v as u16).to_le_bytes());
-                        v >>= 16;
-                    }
-                    *s = (((v / w) << 12) + (v % w) + m.start[ix] as u32) as i32;
-                }
+            if let Some(full) = block.first_chunk() {
+                encode(full, carry, k, id, dst);
+            } else {
+                let mut tail = [0; 128];
+                tail[..block.len()].copy_from_slice(block);
+                encode(&tail, carry, k, id, dst);
             }
         }
         let diff = tag.wrapping_sub(last).wrapping_add(7);
@@ -341,7 +367,14 @@ fn unpack(src: &mut &[u8], z: &mut [u32], carry: &mut [i32; 16]) -> Checked<()> 
         // SAFETY: feature detection guards the entire vector decoder.
         return unsafe { unpack_vector(src, z, carry) };
     }
-    unpack_portable(src, z, carry)
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_endian = "little")))]
+    if prediction::available() {
+        // SAFETY: feature detection covers both complete and padded blocks.
+        return unpack_blocks(src, z, carry, |block, state, k, id, input| unsafe {
+            entropy::decode(block, state, k, id, input)
+        });
+    }
+    unpack_blocks(src, z, carry, unpack_portable)
 }
 fn refill_portable(state: &mut [i32; 16], src: &mut &[u8]) -> Checked<()> {
     // Decode the emitted group backwards, including the order of active lanes.
@@ -353,7 +386,44 @@ fn refill_portable(state: &mut [i32; 16], src: &mut &[u8]) -> Checked<()> {
     }
     Ok(())
 }
-fn unpack_portable(src: &mut &[u8], z: &mut [u32], state: &mut [i32; 16]) -> Checked<()> {
+fn unpack_portable(
+    block: &mut [u32; 128],
+    state: &mut [i32; 16],
+    k: u32,
+    id: usize,
+    src: &mut &[u8],
+) -> Checked<()> {
+    let table = &REV[id];
+    for line in block.chunks_exact_mut(16).rev() {
+        for (x, s) in line.iter_mut().zip(state.iter_mut()) {
+            let v = *s as u32;
+            let entry = table[(v & 4095) as usize] as u32;
+            *x = (entry & 31) << k;
+            *s = ((entry >> 17) * (v >> 12) + ((entry >> 5) & 4095)) as i32;
+        }
+        refill_portable(state, src)?;
+        if k > 0 {
+            for (x, s) in line.iter_mut().zip(state.iter_mut()) {
+                *x |= (*s as u32) & ((1 << k) - 1);
+                *s = ((*s as u32) >> k) as i32;
+            }
+            refill_portable(state, src)?;
+        }
+        for x in line.iter_mut().rev() {
+            if *x >> k == 31 {
+                *x = word(pop(src, 4)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn unpack_blocks(
+    src: &mut &[u8],
+    z: &mut [u32],
+    state: &mut [i32; 16],
+    decode: impl Fn(&mut [u32; 128], &mut [i32; 16], u32, usize, &mut &[u8]) -> Checked<()>,
+) -> Checked<()> {
     let mut tag = pop(src, 1)?[0];
     let tags = pop(src, z.len().div_ceil(256))?;
     for (i, block) in z.chunks_mut(128).enumerate().rev() {
@@ -373,30 +443,13 @@ fn unpack_portable(src: &mut &[u8], z: &mut [u32], state: &mut [i32; 16]) -> Che
         } else {
             ((current - 32) / 14 + 1, (current - 32) % 14 + 16)
         };
-        let table = &REV[id as usize];
-        let mut tmp = [0u32; 128];
-        for line in tmp.chunks_exact_mut(16).rev() {
-            for (x, s) in line.iter_mut().zip(state.iter_mut()) {
-                let v = *s as u32;
-                let entry = table[(v & 4095) as usize] as u32;
-                *x = (entry & 31) << k;
-                *s = ((entry >> 17) * (v >> 12) + ((entry >> 5) & 4095)) as i32;
-            }
-            refill_portable(state, src)?;
-            if k > 0 {
-                for (x, s) in line.iter_mut().zip(state.iter_mut()) {
-                    *x |= (*s as u32) & ((1 << k) - 1);
-                    *s = ((*s as u32) >> k) as i32;
-                }
-                refill_portable(state, src)?;
-            }
-            for x in line.iter_mut().rev() {
-                if *x >> k == 31 {
-                    *x = word(pop(src, 4)?);
-                }
-            }
+        if let Some(full) = block.first_chunk_mut() {
+            decode(full, state, k as u32, id as usize, src)?;
+        } else {
+            let mut tail = [0; 128];
+            decode(&mut tail, state, k as u32, id as usize, src)?;
+            block.copy_from_slice(&tail[..block.len()]);
         }
-        block.copy_from_slice(&tmp[..block.len()]);
     }
     if !src.is_empty() || tag != 0 {
         return Err(INVALID);
@@ -661,8 +714,8 @@ fn couple(z: &mut [u32], r: &[u32], w: &[u8], add: bool) {
         return;
     }
     #[cfg(target_arch = "x86_64")]
-    if accelerated() {
-        // SAFETY: accelerated() checks AVX2.
+    if is_x86_feature_detected!("avx2") {
+        // SAFETY: coupling requires only AVX2.
         return unsafe { couple_vector(z, r, w, add) };
     }
     couple_scalar(z, r, w, add);
@@ -1120,7 +1173,7 @@ fn spatial_decode(f: Layout, mut src: &[u8], n: usize, out: &mut Vec<u8>) -> Che
 // and rounding conventions can differ from lane to lane.
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
-unsafe fn synthesize<const T: usize>(
+unsafe fn synthesize<const T: usize, const WIDE: bool>(
     x: &[__m256i; T],
     w: &[__m256i; T],
     c: &[__m256i; 3],
@@ -1150,8 +1203,7 @@ unsafe fn synthesize<const T: usize>(
                 _mm256_mul_epi32(_mm256_srli_epi64::<32>(r), _mm256_srli_epi64::<32>(c[j])),
             );
         }
-        let u = _mm256_mask_blend_epi32(
-            0xaa,
+        let u = _mm256_blend_epi32::<0xaa>(
             _mm256_srli_epi64::<16>(even),
             _mm256_slli_epi64::<16>(odd),
         );
@@ -1165,15 +1217,19 @@ unsafe fn synthesize<const T: usize>(
             _mm256_mullo_epi32(_mm256_sub_epi32(recent[2], recent[1]), _mm256_set1_epi32(3)),
         );
         let pred = _mm256_add_epi32(b, _mm256_srai_epi32::<1>(_mm256_add_epi32(twice, one)));
-        _mm256_add_epi32(
-            pred,
+        let parity = _mm256_or_si256(sign, twice);
+        let error = if WIDE {
             _mm256_mask_sub_epi32(
                 e,
-                _mm256_testn_epi32_mask(_mm256_or_si256(sign, twice), one),
+                _mm256_testn_epi32_mask(parity, one),
                 _mm256_setzero_si256(),
                 e,
-            ),
-        )
+            )
+        } else {
+            let flip = _mm256_sub_epi32(_mm256_and_si256(parity, one), one);
+            _mm256_sub_epi32(_mm256_xor_si256(e, flip), flip)
+        };
+        _mm256_add_epi32(pred, error)
     }
 }
 // Reconstruct independent temporal predictors in place, before applying
@@ -1226,7 +1282,7 @@ unsafe fn reconstruct<const T: usize>(
         for i in T..n {
             let x = ring[pos..pos + T].try_into().unwrap();
             let raw = _mm256_i32gather_epi32::<4>(all.as_ptr().add(i).cast(), idx);
-            let value = synthesize::<T>(x, &w, &c, shift, sign, raw, recent);
+            let value = synthesize::<T, true>(x, &w, &c, shift, sign, raw, recent);
             recent = [recent[1], recent[2], value];
             ring[pos] = value;
             ring[pos + T] = value;

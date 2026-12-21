@@ -9,6 +9,8 @@ const ORDERS: [usize; 8] = [4, 8, 12, 16, 24, 32, 48, 64];
 const MAX: usize = 64;
 #[cfg(target_arch = "x86_64")]
 mod wide16;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+mod wide;
 
 #[derive(Clone)]
 pub struct Filter {
@@ -597,7 +599,22 @@ impl Filter {
             return unsafe { wide16::subtract(self, samples) };
         }
         fn apply<const N: usize>(s: &mut [i32], f: &Filter) {
-            for i in (N..s.len()).rev() {
+            let end = s.len();
+            #[cfg(target_arch = "x86_64")]
+            let end = if N >= 4 && end >= N + 8 && std::arch::is_x86_feature_detected!("avx2") {
+                // SAFETY: AVX2 was detected, and the order matches the filter.
+                unsafe { wide::subtract::<N>(f, s) }
+            } else {
+                end
+            };
+            #[cfg(target_arch = "aarch64")]
+            let end = if N >= 4 && end >= N + 8 && std::arch::is_aarch64_feature_detected!("neon") {
+                // SAFETY: NEON was detected, and the order matches the filter.
+                unsafe { wide::subtract::<N>(f, s) }
+            } else {
+                end
+            };
+            for i in (N..end).rev() {
                 let mut sum = 0i64;
                 for j in 0..N {
                     sum += i64::from(f.taps[j]) * i64::from(s[i - N + j]);

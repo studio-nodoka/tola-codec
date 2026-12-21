@@ -3,6 +3,9 @@
 use crate::Result;
 use std::cell::Cell;
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+mod packed24;
+
 type Lanes = (Vec<i32>, Vec<i32>);
 thread_local! {
     static SCRATCH: Cell<Lanes> = const { Cell::new((Vec::new(), Vec::new())) };
@@ -16,8 +19,17 @@ pub fn recycle(left: Vec<i32>, right: Vec<i32>) {
 // consumed 48 bytes but replaced only 32 of them, so writes stay behind reads.
 fn unpack24(x: &mut [i32], y: &mut [i32]) -> i32 {
     assert_eq!(x.len(), (y.len() * 3).div_ceil(2));
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512bw")))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let (i, mut grid) = (0usize, 0);
+    #[cfg(any(target_arch = "aarch64", all(target_arch = "x86_64", not(target_feature = "avx512bw"))))]
+    let (i, mut grid) = if packed24::available() {
+        let p = x.as_mut_ptr();
+        // SAFETY: x holds the complete input and each store follows its load.
+        let (bits, _) = unsafe { packed24::unpack::<false>(p.cast(), p, y) };
+        (y.len() / 8 * 8, bits)
+    } else {
+        (0, 0)
+    };
     #[cfg(all(target_arch = "x86_64", target_feature = "avx512bw"))]
     let (i, mut grid) = {
         let mut i = 0;
@@ -222,6 +234,12 @@ fn read_half(raw: &[u8], x: &mut [i32], y: &mut [i32]) -> (i32, i32) {
     if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx2") {
         // SAFETY: unpack_half checks the lane and source sizes before loading.
         return unsafe { unpack_half(raw, x, y) };
+    }
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    if packed24::available() {
+        assert!(x.len() == y.len() && x.len() % 8 == 0 && raw.len() == x.len() * 6);
+        // SAFETY: separate buffers cover the checked number of full frames.
+        return unsafe { packed24::unpack::<true>(raw.as_ptr(), x.as_mut_ptr(), y) };
     }
     let (mut bits, mut peak) = (0, 0);
     for (frame, (l, r)) in raw.chunks_exact(6).zip(x.iter_mut().zip(y)) {

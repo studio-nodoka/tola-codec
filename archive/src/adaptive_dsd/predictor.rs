@@ -15,6 +15,8 @@ const FULL: u32 = 1 << 28;
 pub struct Model {
     #[cfg(all(target_arch = "x86_64", not(feature = "portable-dsd")))]
     vector: bool,
+    #[cfg(all(not(feature = "portable-dsd"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+    simd: bool,
     trails: Vec<[i16; ROW]>,
     impulse: [i16; 256],
     far: Vec<[i32; 144]>,
@@ -93,6 +95,8 @@ impl Model {
         Self {
             #[cfg(all(target_arch = "x86_64", not(feature = "portable-dsd")))]
             vector: has_vector_dsd(),
+            #[cfg(all(not(feature = "portable-dsd"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+            simd: simd::available(),
             trails,
             impulse,
             chance,
@@ -239,7 +243,11 @@ mod portable;
 #[path = "vector.rs"]
 mod vector;
 
-// Decide once per recording. Only these two calls can enter the vector code.
+#[cfg(all(not(feature = "portable-dsd"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "simd.rs"]
+mod simd;
+
+// Decide once per recording. Keep the wide implementation first.
 // Every feature enabled on either entry point must be available to the OS.
 #[cfg(all(target_arch = "x86_64", not(feature = "portable-dsd")))]
 fn has_vector_dsd() -> bool {
@@ -258,6 +266,11 @@ fn scores(m: &Model, buf: &[u8], state: &mut State, at: usize) -> [i16; BITS] {
     if m.vector {
         // SAFETY: Model::new checked the vector ISA, buf contains HISTORY bytes.
         return unsafe { vector::scores(m, buf, state, at) };
+    }
+    #[cfg(all(not(feature = "portable-dsd"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+    if m.simd {
+        // SAFETY: Model::new checked AVX2 with FMA or AArch64 NEON.
+        return unsafe { simd::scores(m, buf, state, at) };
     }
     portable::scores(m, buf, state, at)
 }
